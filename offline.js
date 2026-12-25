@@ -63,10 +63,16 @@ window.claude={use:async n=>caps[n]??null};
 
 navigator.storage?.persist?.().catch(()=>{});
 if('serviceWorker'in navigator){
-  navigator.serviceWorker.register('sw.js').then(async r=>{
+  const sw=navigator.serviceWorker,had=!!sw.controller;let last=Date.now();
+  // Responde ao sw.js que esta página sabe se atualizar sozinha
+  sw.addEventListener('message',e=>{if(e.data==='nova-versao')e.ports[0]?.postMessage('ok')});
+  sw.addEventListener('controllerchange',()=>{if(had&&!state.update){state.update=true;dispatchEvent(new Event('app-update'))}});
+  sw.register('sw.js',{updateViaCache:'none'}).then(async r=>{
     if(!r)throw Error('o navegador bloqueou o service worker');
     const w=r.installing;
     w?.addEventListener('statechange',()=>{if(w.state==='redundant'&&!r.active)fail('algum arquivo não baixou')});
+    state.check=()=>r?.update();
+    document.addEventListener('visibilitychange',()=>{if(!document.hidden&&Date.now()-last>60000){last=Date.now();r.update().catch(()=>{})}});
     await navigator.serviceWorker.ready;state.ready=true;state.error=false;status();
   }).catch(e=>fail(e?.message||String(e)));
 }else fail('o navegador não oferece service worker');

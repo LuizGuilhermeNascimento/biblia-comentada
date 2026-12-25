@@ -18,8 +18,20 @@ const INTER = 'bc-inter2-%s';
 const FILES = %s;
 self.addEventListener('install', e => e.waitUntil(
   caches.open(CACHE).then(c => c.addAll(['./', ...FILES].map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
-self.addEventListener('activate', e => e.waitUntil(
-  caches.keys().then(ks => Promise.all(ks.filter(k => (k.startsWith('biblia-comentada-') || k.startsWith('bc-inter')) && k !== CACHE && k !== INTER).map(k => caches.delete(k)))).then(() => self.clients.claim())));
+self.addEventListener('activate', e => e.waitUntil((async () => {
+  const old = (await caches.keys()).filter(k => (k.startsWith('biblia-comentada-') || k.startsWith('bc-inter')) && k !== CACHE && k !== INTER);
+  await Promise.all(old.map(k => caches.delete(k)));
+  await self.clients.claim();
+  // Sem await: recarregar a página depende de a ativação já ter terminado
+  if (old.some(k => k.startsWith('biblia-comentada-'))) refresh();
+})()));
+// Páginas antigas não sabem se atualizar: se não responderem, são recarregadas daqui
+async function refresh() {
+  for (const c of await self.clients.matchAll({ type: 'window' })) {
+    const ok = await new Promise(r => { const m = new MessageChannel(); m.port1.onmessage = () => r(true); setTimeout(() => r(false), 1500); c.postMessage('nova-versao', [m.port2]); });
+    if (!ok) c.navigate(c.url).catch(() => {});
+  }
+}
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   if (new URL(e.request.url).pathname.includes('/inter/')) {

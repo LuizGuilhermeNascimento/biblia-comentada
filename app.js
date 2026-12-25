@@ -127,7 +127,7 @@ async function openChapter(goTo){
 }
 function interHTML(){
   const heb=Canon.order[pos[0]]<39,ch=book.v[pos[1]-1]||[],st=!!mem.get('strong');
-  return pronSeg('line2')+Array.from({length:Math.max(ch.length,chapter.length)},(_,i)=>{
+  return Array.from({length:Math.max(ch.length,chapter.length)},(_,i)=>{
     const w=ch[i]||[];let h='';
     for(let k=0;k<w.length;k+=2){const f=book.f[w[k]];h+=`<button class="w${f[5]?' x':''}" data-a="word" data-f="${w[k]}" data-g="${w[k+1]}">${st&&f[2]?`<small>${f[2]}</small>`:''}${pron()==='off'?'':`<i dir="ltr">${esc(latin(f))}</i>`}<b>${esc(f[0])}</b><span dir="ltr">${esc(book.g[w[k+1]])}</span></button>`}
     return`<section class="iv"><p><span class="v" role="button" tabindex="0" data-v="${i+1}"><sup>${i+1}</sup>${esc(chapter[i]||'')}</span></p>${h?`<div class="iw" lang="${heb?'he':'el'}" dir="${heb?'rtl':'ltr'}">${h}</div>`:''}</section>`;
@@ -136,7 +136,7 @@ function interHTML(){
 // Escrita em letras latinas: uma forma por vez, corrida (mosheh) ou em sílabas (mo-SHEH)
 const pron=()=>mem.get('pron')||(mem.get('translit')===false?'off':'sil');
 const latin=f=>pron()!=='txt'&&typeof f[4]==='string'&&f[4]||f[1];
-const pronSeg=(c,off)=>`<div class="seg ${c}" role="group" aria-label="Escrita em letras latinas">${[['txt','mosheh'],['sil','mo-SHEH'],...(off?[['off','Ocultar']]:[])].map(([k,n])=>`<button data-a="pron" data-k="${k}" aria-pressed="${pron()===k}">${n}</button>`).join('')}</div>`;
+const pronSeg=()=>`<div class="seg" role="group" aria-label="Escrita em letras latinas">${[['txt','mosheh'],['sil','mo-SHEH'],['off','Ocultar']].map(([k,n])=>`<button data-a="pron" data-k="${k}" aria-pressed="${pron()===k}">${n}</button>`).join('')}</div>`;
 // Só os sons desta palavra que não se leem como em português
 const HS=[[/ch|kh/,'ch e kh: como rr em carro'],[/sh/,'sh: como x em xícara'],[/tz/,'tz: como ts em tsunami'],[/(^|[^cks])h(?=[aeiou])/,'h: soprado, como em hello'],[/g(?=[ei])/,'g: sempre como em gato'],[/[aeiou]s(?=[aeiou])/,'s: como ss em passo'],[/.'./,'\u2019: uma breve pausa entre as vogais']];
 const GS=[[/th/,'th: como em think, do inglês'],[/ch/,'ch: k soprado, perto do rr de carro'],[/ph/,'ph: como f'],[/(^|[^tcpr])h/,'h: soprado, como em hello'],[/ē/,'ē: e longo e aberto, como em pé'],[/ō/,'ō: o longo e aberto, como em pó'],[/ou/,'ou: como u em uva'],[/(^|[^aeoēō])u(?!i)/,'u: entre u e i, como o u francês'],[/g(?=[eiēu])/,'g: sempre como em gato'],[/z/,'z: como dz'],[/x/,'x: como ks em táxi'],[/[aeiouēō]s(?=[aeiouēō])/,'s: como ss em passo']];
@@ -465,7 +465,18 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 
 // ---------- Ajustes ----------
 let downloads=null;
-const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Conecte à internet, feche e abra de novo. Motivo: '+esc(window.OFFLINE.why||'desconhecido')+'.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p></div>`;
+const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Conecte à internet, feche e abra de novo. Motivo: '+esc(window.OFFLINE.why||'desconhecido')+'.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p><p id="ustat" class="small soft" role="status">Versão ${VERSAO}.</p>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar agora</button>':'<button class="btn" data-a="fupd">Procurar atualização</button>'}</div>`;
+// Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
+const VERSAO='25/12/2026, 5';
+addEventListener('app-update',()=>{
+  if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
+  else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}
+});
+async function findUpdate(btn){
+  btn.disabled=true;const e=$('#ustat');e.textContent='Procurando…';
+  try{const r=await window.OFFLINE.check?.();if(r?.installing||r?.waiting||window.OFFLINE.update)e.textContent='Baixando a versão nova. O app recarrega sozinho ou mostra um botão no topo.';else{e.textContent='Você já está na versão mais recente que o site oferece. Uma publicação nova pode levar até 10 minutos para chegar.';btn.disabled=false}}
+  catch{e.textContent='Não consegui procurar. Confira a conexão.';btn.disabled=false}
+}
 addEventListener('offline-status',()=>{if(tab==='ajustes')drawSettings();if(OFF)homeNote()});
 const homeNote=()=>{if(OFF&&!window.OFFLINE.home)banner('Antes de marcar qualquer coisa, adicione o app à Tela de Início e abra pelo ícone. O que você marcar aqui no Safari pode não aparecer lá.')};
 const transList=()=>[...Object.entries(BUILTIN).map(([id,t])=>[id,t.name]),...[...data.trans].map(([id,t])=>[id,t.name])].map(([id,n])=>`<div class="opt"><button class="opt" data-a="trans" data-id="${esc(id)}" aria-pressed="${trans===id}"><span>${esc(n)}</span>${trans===id?'<b style="color:var(--key)">Em uso</b>':''}</button>${BUILTIN[id]?'':`<button class="btn bad" data-a="deltrans" data-id="${esc(id)}">Apagar</button>`}</div>`).join('');
@@ -473,7 +484,7 @@ function drawSettings(){
   const size=mem.get('size')||20,lines=!!mem.get('lines');
   $('#v-ajustes').innerHTML=`<h2>Ajustes</h2>
   <div class="set"><h3>Texto</h3><div class="acts"><button class="btn" data-a="size" data-d="-1" aria-label="Diminuir texto">A−</button><button class="btn" data-a="size" data-d="1" aria-label="Aumentar texto">A+</button><span class="soft" style="align-self:center">${size} px</span></div><div class="seg"><button data-a="lines" data-l="" aria-pressed="${!lines}">Texto corrido</button><button data-a="lines" data-l="1" aria-pressed="${lines}">Um por linha</button></div></div>
-  <div class="set"><h3>Interlinear</h3><p>O botão <b>אα</b>, no topo da leitura, mostra o hebraico e o grego com a tradução de cada palavra. Toque em uma palavra para ver a gramática e onde mais ela aparece.</p><p><b>Escrita em letras latinas</b></p>${pronSeg('',1)}${[['strong','Número de Strong',!!mem.get('strong')]].map(([k,n,on])=>`<button class="opt" data-a="iopt" data-k="${k}" data-v="${on?0:1}" aria-pressed="${on}"><span>${n}</span><b style="color:var(--${on?'key':'soft'})">${on?'Mostrando':'Oculto'}</b></button>`).join('')}${OFF?`<p id="istat" class="soft" role="status">${mem.get('interSaved')===LEXV+'b'?'O interlinear está guardado neste aparelho.':'Cada livro que você abrir no interlinear fica guardado. Para ter todos sem internet, baixe agora (cerca de 7 MB).'}</p><button class="btn" data-a="idown">${mem.get('interSaved')===LEXV+'b'?'Baixar de novo':'Baixar o interlinear'}</button>`:''}<p class="small soft">Na forma em sílabas, a parte em maiúsculas é a tônica. O hebraico segue a pronúncia moderna, e o grego, a acadêmica (erasmiana).</p><p class="small soft">O português de cada palavra foi alinhado por computador com a Bíblia Livre e pode ter erros. Texto original, transliteração, Strong e gramática: STEPBible.org, Tyndale House Cambridge (stepbible.github.io/STEPBible-Data), licença CC BY 4.0, com códigos traduzidos e texto sem os acentos de cantilação. A divisão silábica do grego foi calculada para este app.</p></div>
+  <div class="set"><h3>Interlinear</h3><p>O botão <b>אα</b>, no topo da leitura, mostra o hebraico e o grego com a tradução de cada palavra. Toque em uma palavra para ver a gramática e onde mais ela aparece.</p><p><b>Escrita em letras latinas</b></p>${pronSeg()}${[['strong','Número de Strong',!!mem.get('strong')]].map(([k,n,on])=>`<button class="opt" data-a="iopt" data-k="${k}" data-v="${on?0:1}" aria-pressed="${on}"><span>${n}</span><b style="color:var(--${on?'key':'soft'})">${on?'Mostrando':'Oculto'}</b></button>`).join('')}${OFF?`<p id="istat" class="soft" role="status">${mem.get('interSaved')===LEXV+'b'?'O interlinear está guardado neste aparelho.':'Cada livro que você abrir no interlinear fica guardado. Para ter todos sem internet, baixe agora (cerca de 7 MB).'}</p><button class="btn" data-a="idown">${mem.get('interSaved')===LEXV+'b'?'Baixar de novo':'Baixar o interlinear'}</button>`:''}<p class="small soft">Na forma em sílabas, a parte em maiúsculas é a tônica. O hebraico segue a pronúncia moderna, e o grego, a acadêmica (erasmiana).</p><p class="small soft">O português de cada palavra foi alinhado por computador com a Bíblia Livre e pode ter erros. Texto original, transliteração, Strong e gramática: STEPBible.org, Tyndale House Cambridge (stepbible.github.io/STEPBible-Data), licença CC BY 4.0, com códigos traduzidos e texto sem os acentos de cantilação. A divisão silábica do grego foi calculada para este app.</p></div>
   <div class="set"><h3>Aparência</h3><div class="seg">${[["dark","Escura"],["light","Clara"],["auto","Do aparelho"]].map(([k,n])=>`<button data-a="theme" data-t="${k}" aria-pressed="${(mem.get("theme")||"dark")===k}">${n}</button>`).join("")}</div></div>
   <div class="set"><h3>Tradução</h3>${transList()}<button class="btn" data-a="addbible">Importar outra tradução</button><p class="small soft">Aceita JSON com 66 livros ou Zefania XML. O arquivo fica só ${OFF?'neste aparelho':'na sua conta'}.</p></div>
   ${OFF?offlineHTML():`<div class="set"><h3>Colocar na Tela de Início do iPhone</h3><ol><li>Abra o link deste app no Safari e entre na sua conta do Claude.</li><li>Toque em Compartilhar e depois em Adicionar à Tela de Início.</li><li>Deixe ligada a opção Abrir como App, se ela aparecer, e toque em Adicionar.</li></ol><claude-share></claude-share><p class="small soft">O app precisa de internet para abrir.</p></div>`}
@@ -547,7 +558,8 @@ const ACT={
   async dcopy(){const v=dailyVerse(new Date());try{await navigator.clipboard.writeText($('#dtext').textContent+'\n'+versesLabel(v.b,v.c,v.v)+' ('+transName()+')');toast('Copiado')}catch{toast('O navegador não deixou copiar.')}},
   inter(){inter=!inter;mem.set('inter',inter);interBtn();openChapter()},
   word:e=>wordDialog(e),occ:e=>occDialog(e.dataset.k,+e.dataset.n||30),
-  pron(e){mem.set('pron',e.dataset.k);if(tab==='ajustes'){drawSettings();openChapter()}else if(inter&&book){$('#text').innerHTML=interHTML();paint()}},
+  reload:()=>location.reload(),fupd:e=>findUpdate(e),
+  pron(e){mem.set('pron',e.dataset.k);drawSettings();openChapter()},
   iopt(e){mem.set(e.dataset.k,e.dataset.v==='1');drawSettings();openChapter()},
   idown:e=>saveInter(e),
   prev:()=>step(-1),next:()=>step(1),pick:pickDialog,retry:()=>openChapter(),

@@ -47,7 +47,7 @@ function changed(list){
   raf=requestAnimationFrame(()=>{
     raf=0;const p=pend;pend=new Set();
     if(p.has('cites')||p.has('books'))index=buildIndex([...data.cites.values()].filter(d=>data.books.has(d.bk)));
-    if(tab==='ler')paint();else if(p.has(tab==='marcas'?'hl':tab==='livros'?'books':'trans')||p.has(tab==='marcas'?'notes':'cites'))show();
+    if(tab==='ler')paint();else if(tab==='inicio'){if(['hl','cites','books','trans'].some(x=>p.has(x)))show()}else if(p.has(tab==='marcas'?'hl':tab==='livros'?'books':'trans')||p.has(tab==='marcas'?'notes':'cites'))show();
     if(p.has('trans')&&trans!=='blivre'&&data.trans.has(trans)&&!chapter.length)openChapter();
     if(sel.size&&!$('#sheet').contains(document.activeElement?.matches?.('textarea')?document.activeElement:null))drawSheet();
   });
@@ -90,14 +90,15 @@ const transName=()=>trans==='blivre'?'BLIVRE':data.trans.get(trans)?.name||'';
 const verseText=async([b,c,v])=>(await bibleBook(b))[c-1]?.[v-1]??'';
 
 // ---------- Leitura ----------
-let tab='ler',pos=mem.get('pos'),sel=new Set(),chapter=[],loadNo=0;
+let tab='inicio',pos=mem.get('pos'),sel=new Set(),chapter=[],loadNo=0;
 if(!Array.isArray(pos)||!COUNTS[pos[0]]?.[pos[1]-1])pos=['GEN',1];
 const slug=()=>pos[0].toLowerCase()+'-'+pos[1];
 const fromHash=()=>{const m=location.hash.match(/^#([1-3a-z]{3})-(\d+)$/i),b=m?.[1].toUpperCase();return m&&COUNTS[b]?.[m[2]-1]?[b,+m[2]]:null};
+const mark=()=>{const h='#'+(tab==='ler'?slug():tab);if(location.hash!==h)history.replaceState(null,'',h)};
 async function openChapter(goTo){
   const no=++loadNo;
   sel.clear();closeSheet();mem.set('pos',pos);
-  if(location.hash!=='#'+slug())history.replaceState(null,'','#'+slug());
+  if(tab==='ler')mark();
   $('#where').textContent=Canon.name(pos[0])+' '+pos[1];$('#ver').textContent=transName();
   try{
     if(trans!=='blivre'&&mode==='wait')return;
@@ -205,6 +206,31 @@ async function words(){
   if(box.isConnected)box.innerHTML=`<p class="soft">${n?plural(n,'versículo','versículos')+(n>150?'. Mostrando os 150 primeiros.':''):'Nada encontrado.'}</p>`+html;
 }
 const ask=(title,text,action,label)=>dialog(`<header><h3>${esc(title)}</h3></header><p>${esc(text)}</p><div class="acts"><button class="btn bad" ${action}>${esc(label)}</button>${closeBtn}</div>`);
+
+// ---------- Início ----------
+const chevron='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5L16 12l-6.5 6.5"/></svg>';
+// Céu e montes, com quatro horas do dia que se revezam
+const SKY=[['#23356b','#e08a6d','#5b4a78','#3a3560','#211f42'],['#0f1c3d','#3f5f96','#2c4473','#1d3057','#111d38'],['#3a2a5e','#c0688a','#5d3f74','#412e5b','#271c3b'],['#123f52','#6fae9e','#2c6a6c','#1d4d55','#11323b']];
+const scene=n=>{const[a,b,c,d,e]=SKY[n%4],x=70+n*53%230;return`<svg viewBox="0 0 360 430" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset=".85" stop-color="${b}"/></linearGradient></defs><path fill="url(#sky)" d="M0 0h360v430H0z"/><circle cx="${x}" cy="290" r="26" fill="#fff" opacity=".5"/><path fill="${c}" d="M0 318c50-34 88-28 130-4s80 6 120-14 76-20 110 2v128H0z"/><path fill="${d}" d="M0 352c60-26 110-6 160 6s120-30 200-14v86H0z"/><path fill="${e}" d="M0 394c70-26 130-20 190-6s110 2 170-14v56H0z"/></svg>`};
+const counts=x=>[x.d&&plural(x.d,'discutido','discutidos'),x.q&&plural(x.q,'citado','citados'),x.h&&plural(x.h,'destaque','destaques')].filter(Boolean).join(', ');
+let homeDay=0;
+function drawHome(){
+  const now=new Date(),h=now.getHours(),v=dailyVerse(now),label=versesLabel(v.b,v.c,v.v);homeDay=v.day;
+  const said=new Set(v.v.flatMap(x=>index.verse.get(keyOf(v.b,v.c,x))||[]).map(e=>e.bk)).size;
+  const list=suggestions([...data.cites.values()].filter(d=>data.books.has(d.bk)),data.hl).slice(0,6);
+  const busy=mode==='wait'||(mode==='on'&&!['hl','cites','books'].every(l=>loaded.has(l)));
+  $('#v-inicio').innerHTML=`<div class="hi"><h2>${h<5?'Boa noite':h<12?'Bom dia':h<18?'Boa tarde':'Boa noite'}</h2><p class="soft">${now.toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'}).replace(/^./,c=>c.toUpperCase())}</p></div>
+  <article class="day">${scene(v.day)}<p>Versículo do dia</p><h3>${esc(label)}</h3><blockquote id="dtext"></blockquote><div class="acts"><button class="btn" data-a="goto" data-r="${v.b}.${v.c}.${v.v[0]}">Ler no contexto</button><button class="btn" data-a="dcopy">Copiar</button></div>${said?`<p class="small" style="margin-top:12px">${said===1?'Um livro seu comenta':said+' livros seus comentam'} este texto.</p>`:''}</article>
+  <button class="tip" data-a="resume"><span class="go"><span><span class="soft">Continuar lendo</span><b>${esc(Canon.name(pos[0])+' '+pos[1])}</b></span>${chevron}</span></button>
+  <h3 style="margin-top:14px;font-size:22px">Sugestões para olhar</h3>
+  ${list.length?`<p class="soft" style="margin-top:-8px">Os livros da Bíblia com mais comentários e destaques seus.</p>`+list.map(x=>`<div class="tip"><button class="go" data-a="sug" data-b="${x.b}"><span><b>${esc(Canon.name(x.b))}</b><span class="soft">${counts(x)}</span></span>${chevron}</button><div class="refs">${x.ch.slice(0,4).map(c=>`<button data-a="goto" data-r="${x.b}.${c.c}.0" ${c.d?'style="color:var(--key)"':''}>Capítulo ${c.c}</button>`).join('')}</div></div>`).join(''):busy?'<p class="soft">Carregando suas marcações…</p>':'<div class="tip"><p>Quando você destacar versículos ou adicionar um livro, os livros da Bíblia mais marcados aparecem aqui.</p><div class="acts"><button class="btn main" data-tab="livros">Adicionar livro</button></div></div>'}`;
+  const el=$('#dtext');
+  Promise.all(v.v.map(x=>verseText([v.b,v.c,x]))).then(t=>{const s=standalone(t.join(' ').trim()||' ',v.b);el.style.fontSize=(s.length>230?18:s.length>130?21:26)+'px';el.textContent=s},()=>{el.textContent='Não consegui carregar o texto. Confira a conexão.'});
+}
+function suggestDialog(b){
+  const x=suggestions([...data.cites.values()].filter(d=>data.books.has(d.bk)),data.hl).find(y=>y.b===b);
+  if(x)dialog(`<header><h3>${esc(Canon.name(b))}</h3>${closeBtn}</header><p class="soft">Capítulos com mais comentários e destaques primeiro.</p><div>${x.ch.map(c=>`<button class="row go" data-a="goto" data-r="${b}.${c.c}.0"><span><strong>Capítulo ${c.c}</strong><br><span class="soft">${counts(c)}</span></span>${chevron}</button>`).join('')}</div>`);
+}
 
 // ---------- Marcações ----------
 let kind='hl',filter='';
@@ -411,7 +437,7 @@ async function importBible(file){
     useTrans(id);dlg.close();toast('Tradução em uso: '+b.name);
   }catch(e){dialog(`<header><h3>Não deu certo</h3>${closeBtn}</header><p>${esc(e instanceof Error&&!(e instanceof SyntaxError)?e.message:'Não consegui ler ou salvar este arquivo.')}</p>`)}
 }
-function useTrans(id){trans=id;mem.set('trans',id);openChapter();if(tab==='ajustes')drawSettings()}
+function useTrans(id){trans=id;mem.set('trans',id);openChapter();if(tab==='inicio')drawHome();if(tab==='ajustes')drawSettings()}
 async function backup(btn){
   btn.disabled=true;
   try{
@@ -442,16 +468,18 @@ async function restore(file){
 }
 
 // ---------- Navegação e eventos ----------
-const show=()=>({marcas:drawMarks,livros:drawBooks,ajustes:drawSettings}[tab]?.());
+const show=()=>({inicio:drawHome,marcas:drawMarks,livros:drawBooks,ajustes:drawSettings}[tab]?.());
 function setTab(t){
   tab=t;sheetChapter=false;sel.clear();closeSheet();
-  for(const x of['ler','marcas','livros','ajustes'])$('#v-'+x).hidden=x!==t;
+  for(const x of['inicio','ler','marcas','livros','ajustes'])$('#v-'+x).hidden=x!==t;
   for(const b of document.querySelectorAll('#tabs button'))b.dataset.tab===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
-  $('#top').hidden=t!=='ler';$('#main').scrollTop=0;t==='ler'?paint():show();
+  $('#top').hidden=t!=='ler';$('#main').scrollTop=0;t==='ler'?paint():show();mark();
 }
 const look=()=>{const m=mem.get('theme')||'dark';document.documentElement.style.colorScheme=m==='auto'?'light dark':m;const c=$('meta[name=theme-color]');if(c)c.content=getComputedStyle(document.body).backgroundColor;const t=$('#text');t.style.setProperty('--fs',(mem.get('size')||20)+'px');t.classList.toggle('lines',!!mem.get('lines'))};
 const toRef=s=>{const[b,c,v]=s.split('.');return[b,+c,+v]};
 const ACT={
+  resume:()=>setTab('ler'),sug:e=>suggestDialog(e.dataset.b),
+  async dcopy(){const v=dailyVerse(new Date());try{await navigator.clipboard.writeText($('#dtext').textContent+'\n'+versesLabel(v.b,v.c,v.v)+' ('+transName()+')');toast('Copiado')}catch{toast('O navegador não deixou copiar.')}},
   prev:()=>step(-1),next:()=>step(1),pick:pickDialog,retry:()=>openChapter(),
   chap(){sel.clear();sheetChapter=true;paint();drawSheet()},
   tall(){$('#sheet').classList.toggle('tall');drawSheet()},
@@ -509,10 +537,12 @@ $('#fphoto').onchange=e=>readPhotos([...e.target.files]);
 $('#fbible').onchange=e=>e.target.files[0]&&importBible(e.target.files[0]);
 $('#fback').onchange=e=>e.target.files[0]&&restore(e.target.files[0]);
 matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>look());
-addEventListener('hashchange',()=>{const p=fromHash();if(p&&p.join()!==pos.join()){pos=p;setTab('ler');openChapter()}});
+addEventListener('hashchange',()=>{const p=fromHash(),t=TABS.find(x=>'#'+x===location.hash);if(p){if(p.join()!==pos.join()){pos=p;setTab('ler');openChapter()}else if(tab!=='ler')setTab('ler')}else if(t&&t!==tab)setTab(t)});
 
+const TABS=['inicio','marcas','livros','ajustes'];
+document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tab==='inicio'&&dailyVerse(new Date()).day!==homeDay)drawHome()});
 const start=s=>{
-  pos=fromHash()||pos;look();setTab(['marcas','livros','ajustes'].includes(s?.tab)?s.tab:'ler');openChapter();
+  const at=fromHash();pos=at||pos;look();setTab(s?.tab||(at?'ler':TABS.find(x=>'#'+x===location.hash)||'inicio'));openChapter();
   if(s?.draft)noteDialog(s.draft);
   connect().then(()=>{if(trans!=='blivre'&&!chapter.length)openChapter()});
   window.claude?.use?.('downloads').then(d=>{downloads=d;if(tab==='ajustes')drawSettings()},()=>{});

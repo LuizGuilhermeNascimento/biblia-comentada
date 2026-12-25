@@ -576,4 +576,70 @@ function readBible(text,file){
   return{name:file.replace(/\.[^.]+$/,''),books:Object.fromEntries(Canon.ids.map((id,i)=>[id,books[i]]))};
 }
 
-if(typeof module!=='undefined')module.exports={BOOKS,COUNTS,Canon,Vers,Parser,Extract,buildIndex,readBible,versesLabel,refLabel,keyOf,cmpRef};
+// ---------- Versículo do dia ----------
+const DAILY=`GEN 1:1, GEN 1:27, GEN 50:20, EXO 14:14, EXO 15:2, EXO 33:14, LEV 19:18, NUM 6:24-26, DEU 6:4-5, DEU 7:9
+DEU 8:3, DEU 31:6, DEU 31:8, JOS 1:9, RUT 1:16, 1SA 2:2, 1SA 16:7, 2SA 22:31, 1KI 8:57, 1CH 16:11
+1CH 16:34, NEH 8:10, JOB 19:25, JOB 42:2, PSA 1:1, PSA 3:3, PSA 4:8, PSA 5:3, PSA 8:4, PSA 9:9
+PSA 16:8, PSA 16:11, PSA 18:2, PSA 19:1, PSA 19:14, PSA 23:1, PSA 23:4, PSA 24:1, PSA 25:4, PSA 27:1
+PSA 27:14, PSA 28:7, PSA 30:5, PSA 31:24, PSA 32:8, PSA 33:12, PSA 34:8, PSA 34:18, PSA 37:4, PSA 37:5
+PSA 40:1, PSA 42:1, PSA 46:1, PSA 46:10, PSA 51:10, PSA 55:22, PSA 56:3, PSA 62:1, PSA 63:1, PSA 73:26
+PSA 84:11, PSA 86:5, PSA 90:12, PSA 91:1, PSA 91:2, PSA 94:19, PSA 95:6, PSA 100:4, PSA 100:5, PSA 103:2
+PSA 103:8, PSA 103:12, PSA 107:1, PSA 118:24, PSA 119:11, PSA 119:105, PSA 121:1-2, PSA 121:7, PSA 126:5, PSA 127:1
+PSA 130:5, PSA 133:1, PSA 136:1, PSA 138:8, PSA 139:14, PSA 139:23, PSA 143:8, PSA 145:18, PSA 147:3, PSA 150:6
+PRO 3:5-6, PRO 4:23, PRO 9:10, PRO 11:25, PRO 15:1, PRO 16:3, PRO 16:9, PRO 17:17, PRO 17:22, PRO 18:10
+PRO 27:17, PRO 31:30, ECC 3:1, ECC 4:9, ECC 12:13, SNG 8:7, ISA 6:8, ISA 9:6, ISA 12:2, ISA 26:3
+ISA 40:8, ISA 40:29, ISA 40:31, ISA 41:10, ISA 43:2, ISA 43:19, ISA 53:5, ISA 54:10, ISA 55:6, ISA 55:8
+ISA 58:11, JER 17:7, JER 29:11, JER 29:13, JER 31:3, JER 33:3, LAM 3:22-23, LAM 3:25, EZK 36:26, HOS 6:6
+JOL 2:13, AMO 5:24, MIC 6:8, MIC 7:8, NAM 1:7, HAB 3:18, ZEP 3:17, ZEC 4:6, MAL 3:6, MAT 4:4
+MAT 5:6, MAT 5:8, MAT 5:9, MAT 5:14, MAT 5:16, MAT 6:21, MAT 6:33, MAT 6:34, MAT 7:7, MAT 7:12
+MAT 11:28, MAT 11:29, MAT 16:26, MAT 18:20, MAT 19:26, MAT 22:37, MAT 28:20, MRK 9:23, MRK 10:45, MRK 11:24
+MRK 12:31, LUK 1:37, LUK 6:31, LUK 6:36, LUK 6:38, LUK 11:9, LUK 12:34, LUK 19:10, JHN 1:1, JHN 1:5
+JHN 1:14, JHN 3:16, JHN 3:17, JHN 4:24, JHN 6:35, JHN 8:12, JHN 8:32, JHN 10:10, JHN 10:11, JHN 11:25
+JHN 13:34, JHN 14:1, JHN 14:6, JHN 14:27, JHN 15:5, JHN 15:13, JHN 16:33, ACT 1:8, ACT 4:12, ACT 16:31
+ACT 20:35, ROM 1:16, ROM 5:1, ROM 5:8, ROM 6:23, ROM 8:1, ROM 8:28, ROM 8:31, ROM 8:38-39, ROM 10:9
+ROM 10:17, ROM 12:2, ROM 12:12, ROM 12:15, ROM 12:21, ROM 15:13, 1CO 10:13, 1CO 10:31, 1CO 13:4, 1CO 13:13
+1CO 15:57, 1CO 15:58, 1CO 16:14, 2CO 1:3-4, 2CO 4:18, 2CO 5:17, 2CO 9:7, 2CO 12:9, GAL 2:20, GAL 5:1
+GAL 5:22-23, GAL 6:2, GAL 6:9, EPH 2:8-9, EPH 2:10, EPH 3:20-21, EPH 4:2, EPH 4:32, EPH 5:2, EPH 6:10
+PHP 1:6, PHP 2:3, PHP 4:4, PHP 4:6-7, PHP 4:8, PHP 4:13, PHP 4:19, COL 3:2, COL 3:15, COL 3:23
+1TH 5:11, 1TH 5:16-18, 2TH 3:3, 1TI 4:12, 1TI 6:6, 2TI 1:7, 2TI 3:16, 2TI 4:7, TIT 3:5, HEB 4:12
+HEB 4:16, HEB 10:24, HEB 11:1, HEB 12:1-2, HEB 13:5, HEB 13:8, JAS 1:2-3, JAS 1:5, JAS 1:12, JAS 1:17
+JAS 1:19, JAS 4:7, JAS 4:8, 1PE 2:9, 1PE 3:15, 1PE 4:8, 1PE 5:7, 2PE 3:9, 1JN 1:7, 1JN 1:9
+1JN 3:1, 1JN 3:18, 1JN 4:7, 1JN 4:8, 1JN 4:18, 1JN 4:19, 1JN 5:14, REV 3:20, REV 21:4, REV 22:13`.split(/[,\n]\s*/);
+// Domingo de Páscoa (calendário gregoriano)
+function easter(y){
+  const a=y%19,b=Math.floor(y/100),c=y%100,d=(19*a+b-Math.floor(b/4)-Math.floor((b-Math.floor((b+8)/25)+1)/3)+15)%30,
+    e=(32+2*(b%4)+2*Math.floor(c/4)-d-c%4)%7,m=Math.floor((a+11*d+22*e)/451),k=d+e-7*m+114;
+  return[Math.floor(k/31),k%31+1];
+}
+// Mesmo dia, mesmo versículo. O passo 97 mistura os livros, e nada se repete antes de a lista acabar.
+function dailyVerse(date){
+  const y=date.getFullYear(),m=date.getMonth()+1,d=date.getDate(),[em,ed]=easter(y);
+  const day=Math.round(Date.UTC(y,m-1,d)/864e5);
+  const s=m===12&&d===25?'LUK 2:10-11':m===1&&d===1?'LAM 3:22-23':m===em&&d===ed?'MAT 28:6':DAILY[day*97%DAILY.length];
+  const[,b,c,v,z]=s.match(/^(\w+) (\d+):(\d+)(?:-(\d+))?$/);
+  return{b,c:+c,v:Array.from({length:(+z||+v)-v+1},(_,i)=>+v+i),day};
+}
+// Texto solto: sem o título do salmo, sem colchetes e com ponto no fim
+function standalone(t,b){
+  t=t.replace(/^\[\p{L}+\]:\s*/u,'');
+  if(b==='PSA')t=t.replace(/^(Salmo|Cântico|Instrução|Oração)[^:]{0,120}:\s*/,'');
+  t=t.replace(/[\[\]]/g,'').replace(/- (?=(lo|la|los|las|nos)\b)/g,'-').replace(/ -(?=(nos|lo|la|los|las)\b)/g,'-').replace(/\s+/g,' ').trim().replace(/[,;:]$/,'.');
+  if((t.match(/”/g)||[]).length>(t.match(/“/g)||[]).length)t=t.replace(/”(?=[^”]*$)/,'');
+  return t[0].toUpperCase()+t.slice(1);
+}
+// Livros da Bíblia com mais discussões e destaques. Citação de passagem pesa menos.
+function suggestions(docs,marks){
+  const books=new Map(),at=(b,c)=>{
+    if(!COUNTS[b]?.[c-1])return null;
+    if(!books.has(b))books.set(b,{b,d:0,c:0,h:0,ch:new Map()});
+    const k=books.get(b);if(!k.ch.has(c))k.ch.set(c,{c,d:0,q:0,h:0});
+    return[k,k.ch.get(c)];
+  };
+  for(const x of docs)for(const i of x.items||[]){const k=at(i.a[0],i.a[1]);if(!k)continue;if(i.l==='d'){k[0].d++;k[1].d++}else{k[0].c++;k[1].q++}}
+  for(const[id,m]of marks){const[b,c]=id.split('-'),n=Object.keys(m.v||{}).length,k=n&&at(b,+c);if(k){k[0].h+=n;k[1].h+=n}}
+  const list=[...books.values()].map(k=>({b:k.b,d:k.d,q:k.c,h:k.h,ch:[...k.ch.values()].sort((x,y)=>score(y)-score(x)||x.c-y.c)}));
+  return list.sort((x,y)=>score(y)-score(x)||Canon.order[x.b]-Canon.order[y.b]);
+}
+const score=x=>x.d+x.h+x.q/4;
+
+if(typeof module!=='undefined')module.exports={DAILY,easter,dailyVerse,standalone,suggestions,BOOKS,COUNTS,Canon,Vers,Parser,Extract,buildIndex,readBible,versesLabel,refLabel,keyOf,cmpRef};

@@ -46,6 +46,7 @@ function changed(list){
   if(raf)return;
   raf=requestAnimationFrame(()=>{
     raf=0;const p=pend;pend=new Set();
+    if(p.has('trans'))$('#ver').textContent=transName();
     if(p.has('cites')||p.has('books'))index=buildIndex([...data.cites.values()].filter(d=>data.books.has(d.bk)));
     if(tab==='ler')paint();else if(tab==='inicio'){if(['hl','cites','books','trans'].some(x=>p.has(x)))show()}else if(p.has(tab==='marcas'?'hl':tab==='livros'?'books':'trans')||p.has(tab==='marcas'?'notes':'cites'))show();
     if(p.has('trans')&&trans!=='blivre'&&data.trans.has(trans)&&!chapter.length)openChapter();

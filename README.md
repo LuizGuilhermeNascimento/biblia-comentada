@@ -1,0 +1,36 @@
+# Bíblia Comentada
+
+Leitor pessoal da Bíblia para iPhone que funciona sem internet, com destaques, notas e comentários extraídos de livros.
+
+## Instalar no iPhone
+
+1. Abra o endereço do app no Safari.
+2. Toque em Compartilhar e em Adicionar à Tela de Início.
+3. Abra o app pelo ícone, ainda com internet, e espere a aba Ajustes dizer que ele abre sem internet.
+
+## Dados
+
+Destaques, notas e livros ficam no IndexedDB do aparelho e não são enviados para nenhum servidor. Apagar o app apaga os dados. Use Ajustes, Baixar cópia para guardar um arquivo.
+
+Os resumos dos livros são gerados em outro app e chegam aqui por Restaurar cópia.
+
+## Estrutura
+
+| Arquivo | Função |
+|---|---|
+| `index.html`, `app.js` | Telas |
+| `nucleo.js` | Leitor de referências, numeração hebraica e importação de traduções |
+| `offline.js` | Armazenamento no aparelho e registro do service worker |
+| `sw.js` | Guarda os arquivos para uso sem internet |
+| `biblia/` | Texto da Bíblia Livre, um arquivo por livro |
+| `gerar-sw.py` | Atualiza a lista de arquivos e a versão do `sw.js` |
+
+Depois de mudar qualquer arquivo, rode o comando abaixo. Sem isso, o iPhone continua com a versão antiga.
+
+```bash
+python3 gerar-sw.py
+```
+
+## Licenças de terceiros
+
+O texto bíblico é da Bíblia Livre (BLIVRE), Copyright © Diego Santos, Mario Sérgio e Marco Teles, fevereiro de 2018, sob a licença Creative Commons Atribuição 4.0. O leitor de PDF é o PDF.js, sob a licença Apache 2.0. As fontes Literata e Figtree usam a SIL Open Font License.

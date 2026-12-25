@@ -1,0 +1,127 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>Bíblia Comentada</title>
+<meta name="robots" content="noindex">
+<!-- Nada sai do aparelho: a página só pode falar com o próprio endereço -->
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self' blob:; worker-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'none'">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icones/180.png">
+<link rel="icon" href="icones/192.png">
+<meta name="apple-mobile-web-app-title" content="Bíblia">
+<meta name="theme-color" content="#1c3fae">
+<style>
+@font-face{font-family:Literata;src:url(fontes/literata-latin-opsz-normal.woff2);font-weight:200 900;font-display:swap}
+@font-face{font-family:Literata;src:url(fontes/literata-latin-opsz-italic.woff2);font-weight:200 900;font-style:italic;font-display:swap}
+@font-face{font-family:Figtree;src:url(fontes/figtree-latin-wght-normal.woff2);font-weight:300 900;font-display:swap}
+:root{color-scheme:light dark;--bg:light-dark(#fff,#0f1220);--ink:light-dark(#14161f,#e9ebf5);--soft:light-dark(#5b6072,#a4aac0);--line:light-dark(#dfe2ec,#2a2f45);--fill:light-dark(#eff1f8,#1b2034);--bar:light-dark(#1c3fae,#182a6b);--key:light-dark(#1a45c9,#9fb5ff);--bad:light-dark(#b3122b,#ff9aa6);
+--yellow:light-dark(#ffe97a,#6b5a08);--green:light-dark(#b9efb0,#235a2a);--blue:light-dark(#b8e2ff,#1d4f73);--pink:light-dark(#ffc6dc,#70304c);--orange:light-dark(#ffd1a3,#74421a)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Figtree,system-ui,sans-serif;overflow:hidden}
+button,input,textarea,select{font:inherit;color:inherit}button{cursor:pointer;border:0;background:none;padding:0}
+:focus-visible{outline:3px solid var(--key);outline-offset:2px}[hidden]{display:none!important}
+h1,h2,h3,p{margin:0}h2{font-size:28px;line-height:1.1;letter-spacing:-.01em}h3{font-size:17px}
+.btn{min-height:44px;padding:0 16px;border-radius:10px;background:var(--fill);font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px}
+.btn.main{background:var(--bar);color:#fff}.btn.bad{color:var(--bad)}.btn:disabled{opacity:.45;cursor:default}
+.soft{color:var(--soft)}.small{font-size:14px}.link{color:var(--key);font-weight:600;min-height:44px;text-align:start}
+input[type=text],input[type=number],textarea,select{width:100%;min-height:44px;font-size:16px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;background:var(--bg)}
+label.f{display:grid;gap:6px;font-weight:600;font-size:14px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<style>
+#app{height:100%;display:flex;flex-direction:column}
+#top{background:var(--bar);color:#fff;display:flex;align-items:center;gap:4px;padding:calc(6px + env(safe-area-inset-top)) 8px 6px}
+#top button{min-width:44px;height:44px;border-radius:10px;font-weight:600}#top :focus-visible{outline-color:#fff}
+#where{flex:1;font-size:18px;font-weight:700;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#top svg,#tabs svg{width:24px;height:24px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;display:block;margin:auto}
+main{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+#app:has(#top[hidden]) main{padding-top:env(safe-area-inset-top)}
+#tabs{padding-bottom:env(safe-area-inset-bottom);display:grid;grid-template-columns:repeat(4,1fr);border-top:1px solid var(--line);background:var(--bg)}
+#tabs button{min-height:54px;font-size:13px;font-weight:600;color:var(--soft);padding:6px 0 4px}#tabs [aria-current=page]{color:var(--key)}
+#note{background:var(--fill);padding:10px 16px;font-size:14px;border-bottom:1px solid var(--line)}
+</style>
+<div id="app">
+<header id="top">
+  <button data-a="prev" aria-label="Capítulo anterior"><svg viewBox="0 0 24 24"><path d="M15 5l-7 7 7 7"/></svg></button>
+  <button id="where" data-a="pick">Bíblia Comentada</button>
+  <button data-a="next" aria-label="Próximo capítulo"><svg viewBox="0 0 24 24"><path d="M9 5l7 7-7 7"/></svg></button>
+</header>
+<main id="main">
+<div id="note" hidden></div>
+<style>
+.page{max-width:680px;margin:0 auto;padding:22px 20px 60px}
+#text{font-family:Literata,Georgia,serif;font-size:var(--fs,19px);line-height:1.68;overflow-wrap:break-word}
+#text .num{float:left;font-size:4.1em;line-height:.8;font-weight:600;color:var(--key);padding:.09em .12em 0 0;letter-spacing:-.04em}
+.v{cursor:pointer;-webkit-box-decoration-break:clone;box-decoration-break:clone;border-radius:3px;padding:.1em 0;-webkit-tap-highlight-color:transparent}
+.v sup{font:600 .62em/1 Figtree,sans-serif;color:var(--soft);margin-inline-end:.3em;vertical-align:.45em}
+.v.d{color:var(--key)}.v.d sup,.v.c sup{color:var(--key)}.v.c sup{border-bottom:2px solid var(--key);padding-bottom:1px}
+.v.sel{text-decoration:underline dotted 2px;text-underline-offset:.22em}
+.v.yellow{background:var(--yellow)}.v.green{background:var(--green)}.v.blue{background:var(--blue)}.v.pink{background:var(--pink)}.v.orange{background:var(--orange)}
+.v .n{display:inline-block;width:.42em;height:.42em;border-radius:50%;background:var(--soft);margin-inline-end:.3em;vertical-align:.35em}
+#text.lines .v{display:block;margin-bottom:.45em}#text.lines .v:first-of-type{min-height:3.4em}
+#chap{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;text-align:start;background:var(--fill);border-radius:10px;padding:12px 14px;font-weight:600;margin-bottom:18px;min-height:44px}
+.turn{display:flex;justify-content:space-between;gap:12px;margin-top:34px;clear:both}
+</style>
+<section id="v-ler" class="page">
+  <button id="chap" data-a="chap" hidden></button>
+  <article id="text"><p class="soft">Abrindo a Bíblia…</p></article>
+  <div class="turn"><button class="btn" data-a="prev">Anterior</button><button class="btn" data-a="next">Próximo</button></div>
+</section>
+<style>
+.head{display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:18px}
+.seg{display:flex;background:var(--fill);border-radius:10px;padding:3px}.seg button{min-width:max-content;min-height:40px;padding:0 14px;border-radius:8px;font-weight:600;color:var(--soft);flex:1}.seg [aria-pressed=true]{background:var(--bg);color:var(--ink)}
+.row{display:block;width:100%;text-align:start;padding:14px 0;border-bottom:1px solid var(--line)}.row p{font-family:Literata,Georgia,serif}
+.row .mark{display:inline;-webkit-box-decoration-break:clone;box-decoration-break:clone;padding:.1em 0}
+.dots{display:flex;gap:7px;align-items:center;flex-wrap:wrap}.dot{width:44px;height:44px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;font-size:18px}.dot[aria-pressed=true]{border:3px solid var(--ink)}
+</style>
+<section id="v-marcas" class="page" hidden></section>
+<style>
+.book{padding:18px 0;border-bottom:1px solid var(--line);display:grid;gap:10px}.meter{height:8px;border-radius:4px;background:var(--fill);overflow:hidden}.meter i{display:block;height:100%;background:var(--key);transition:width .3s}
+.acts{display:flex;gap:8px;flex-wrap:wrap}.empty{background:var(--bar);color:#fff;border-radius:16px;padding:26px 22px;display:grid;gap:14px}.empty .btn{padding-block:8px;background:#fff;color:#14161f;justify-self:start}
+.refs button{min-height:44px;padding:0 12px;border-radius:8px;background:var(--fill);font-weight:600;font-size:14px}.refs{display:flex;flex-wrap:wrap;gap:8px}
+</style>
+<section id="v-livros" class="page" hidden></section>
+<style>
+.set{padding:20px 0;border-bottom:1px solid var(--line);display:grid;gap:12px}.set ol{margin:0;padding-inline-start:22px}.set li{margin:4px 0}
+claude-share{--claude-height:44px;--claude-radius:10px;--claude-background:var(--fill);--claude-color:var(--ink);justify-self:start}
+.opt{display:flex;justify-content:space-between;align-items:center;min-height:44px;gap:12px;width:100%;text-align:start}
+</style>
+<section id="v-ajustes" class="page" hidden></section>
+</main>
+<nav id="tabs" aria-label="Seções">
+  <button data-tab="ler"><svg viewBox="0 0 24 24"><path d="M12 6c-2-1.6-5-2-8-1.6V18c3-.4 6 0 8 1.6 2-1.6 5-2 8-1.6V4.4C17 4 14 4.4 12 6zM12 6v13.5"/></svg>Ler</button>
+  <button data-tab="marcas"><svg viewBox="0 0 24 24"><path d="M14 4l6 6-8.5 8.5H7L5.5 17v-4.5zM4 21h16"/></svg>Marcações</button>
+  <button data-tab="livros"><svg viewBox="0 0 24 24"><path d="M5 4h4v16H5zM9 4h4v16H9zM14.5 5l3.8-1 3.2 15-3.8 1z"/></svg>Livros</button>
+  <button data-tab="ajustes"><svg viewBox="0 0 24 24"><path d="M4 7h9M17 7h3M4 17h3M11 17h9"/><circle cx="15" cy="7" r="2"/><circle cx="9" cy="17" r="2"/></svg>Ajustes</button>
+</nav>
+</div>
+<style>
+#sheet{position:fixed;inset:auto 0 0;max-height:52%;background:var(--bg);border-radius:18px 18px 0 0;box-shadow:0 -6px 30px #0004;display:flex;flex-direction:column;z-index:5;max-width:720px;margin:0 auto}
+#sheet.tall{max-height:94%;height:94%}#sheet>header{display:flex;align-items:center;gap:6px;padding:8px 8px 8px 20px;border-bottom:1px solid var(--line)}#sheet>header h3{flex:1}
+#sheet .in{overflow-y:auto;padding:14px 20px calc(28px + env(safe-area-inset-bottom));display:grid;gap:14px;align-content:start}
+.cite{display:grid;gap:5px;padding:12px 0;border-top:1px solid var(--line)}.cite .m{display:flex;gap:8px;flex-wrap:wrap;font-size:14px;color:var(--soft)}.cite .m b{color:var(--key)}.cite q{font:italic 15px/1.5 Literata,Georgia,serif;color:var(--soft)}
+.src h3{padding-bottom:8px}.mynote{background:var(--fill);border-radius:10px;padding:12px 14px;text-align:start;white-space:pre-wrap;width:100%}
+dialog{border:0;padding:0;background:var(--bg);color:var(--ink);width:min(560px,100%);max-width:100%;max-height:92%;height:auto;margin:auto auto 0;border-radius:18px 18px 0 0}
+dialog::backdrop{background:#0008}dialog .in{padding:18px 20px calc(26px + env(safe-area-inset-bottom));display:grid;gap:16px}dialog header{display:flex;justify-content:space-between;align-items:center;gap:12px}
+@media(min-width:700px){dialog{margin:auto;border-radius:18px}}
+@media(min-width:1000px){#sheet,#sheet.tall{inset:57px 0 0 auto;width:400px;max-height:none;height:auto;border-radius:0;box-shadow:none;border-inline-start:1px solid var(--line)}#sheet [data-a=tall]{display:none}.open #main{margin-inline-end:400px}}
+.grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(54px,1fr));gap:8px}.grid button{min-height:46px;border-radius:8px;background:var(--fill);font-weight:600}.names{columns:2;column-gap:14px}.names button{display:block;width:100%;min-height:44px;text-align:start;font-weight:600;break-inside:avoid}
+#toast{position:fixed;inset:calc(64px + env(safe-area-inset-top)) 16px auto;margin:auto;max-width:460px;background:var(--ink);color:var(--bg);border-radius:12px;padding:12px 16px;z-index:9;font-weight:600}
+</style>
+<aside id="sheet" hidden aria-label="Versículo selecionado"><header><h3></h3><button class="btn" data-a="tall">Ampliar</button><button class="btn" data-a="close">Fechar</button></header><div class="in"></div></aside>
+<dialog id="dlg" aria-modal="true"><div class="in"></div></dialog>
+<input id="fbook" type="file" accept=".pdf,.txt,application/pdf,text/plain" hidden>
+<input id="fphoto" type="file" accept="image/*" multiple hidden>
+<input id="fbible" type="file" accept=".json,.xml,application/json,text/xml" hidden>
+<input id="fback" type="file" accept=".json,application/json" hidden>
+<div id="toast" role="status" hidden></div>
+<script src="offline.js"></script>
+<script src="nucleo.js"></script>
+<script src="app.js"></script>
+</body>
+</html>

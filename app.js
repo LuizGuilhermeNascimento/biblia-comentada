@@ -1,0 +1,519 @@
+{
+const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const OFF=!!window.OFFLINE; // versão que guarda tudo no aparelho e funciona sem internet
+const COLORS={yellow:'Amarelo',green:'Verde',blue:'Azul',pink:'Rosa',orange:'Laranja'};
+const CREDIT='Bíblia Livre (BLIVRE), Copyright © Diego Santos, Mario Sérgio e Marco Teles, fevereiro de 2018. Licença Creative Commons Atribuição 4.0. Texto original em sites.google.com/site/biblialivre.';
+const mem={get(k){try{return JSON.parse(localStorage.getItem('bc.'+k))}catch{return null}},set(k,v){try{localStorage.setItem('bc.'+k,JSON.stringify(v))}catch{}}};
+const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
+const plural=(n,a,b)=>n.toLocaleString('pt-BR')+' '+(n===1?a:b);
+let toastT;const toast=(t,ms=4000)=>{const e=$('#toast');e.textContent=t;e.hidden=false;clearTimeout(toastT);toastT=setTimeout(()=>e.hidden=true,ms)};
+
+// ---------- Dados ----------
+const LISTS=['hl','notes','books','cites','trans'];
+const data=Object.fromEntries(LISTS.map(l=>[l,new Map()])),loaded=new Set();
+let db=null,base='',mode='wait',index=buildIndex([]),queue=new Map(); // mode: wait | on | off
+const col=l=>db.collection(base+'/l/'+l);
+// Uma gravação por vez em cada documento; se houver várias, só a última conta
+function put(list,id,value){
+  if(data[list]){value?data[list].set(id,value):data[list].delete(id)}
+  if(mode==='off'){offline[list]??=new Map();offline[list].set(id,value);changed(list);return Promise.resolve()}
+  const path=list+'/'+id,q=queue.get(path);
+  if(q){q.value=value;q.more=true;changed(list);return q.p}
+  const job={value,more:true};queue.set(path,job);
+  job.p=(async()=>{
+    try{
+      while(job.more){
+        job.more=false;const v=job.value,ref=col(list).doc(id),go=()=>v?ref.set(v):ref.delete();
+        try{await go()}catch(e){if(e?.code!=='unavailable')throw e;await new Promise(r=>setTimeout(r,900+Math.random()*900));await go()}
+      }
+    }catch(e){
+      toast(e?.code==='quota_exceeded'?'O espaço do app acabou. Apague um livro para continuar salvando.':'Não consegui salvar. Confira a conexão e tente de novo.',7000);throw e;
+    }finally{queue.delete(path)}
+  })();
+  job.p.catch(()=>{});
+  changed(list);
+  return job.p;
+}
+const offline={};
+async function getDoc(list,id){
+  if(mode==='off')return offline[list]?.get(id);
+  const s=await col(list).doc(id).get();return s.exists?s.data():undefined;
+}
+const canSave=()=>{if(mode==='wait'||(mode==='on'&&!LISTS.every(l=>loaded.has(l)))){toast('Suas marcações ainda estão carregando. Tente em alguns segundos.');return false}return true};
+let pend=new Set(),raf=0;
+function changed(list){
+  pend.add(list);
+  if(raf)return;
+  raf=requestAnimationFrame(()=>{
+    raf=0;const p=pend;pend=new Set();
+    if(p.has('cites')||p.has('books'))index=buildIndex([...data.cites.values()].filter(d=>data.books.has(d.bk)));
+    if(tab==='ler')paint();else if(p.has(tab==='marcas'?'hl':tab==='livros'?'books':'trans')||p.has(tab==='marcas'?'notes':'cites'))show();
+    if(p.has('trans')&&trans!=='blivre'&&data.trans.has(trans)&&!chapter.length)openChapter();
+    if(sel.size&&!$('#sheet').contains(document.activeElement?.matches?.('textarea')?document.activeElement:null))drawSheet();
+  });
+}
+function banner(t){const e=$('#note');e.textContent=t||'';e.hidden=!t}
+async function connect(){
+  const c=window.claude;
+  const [d,u]=c?.use?await Promise.all([c.use('db').catch(()=>null),c.use('user').catch(()=>null)]):[];
+  const id=d&&u?await u.id().catch(()=>null):null;
+  if(!id){mode='off';banner('Sem conexão com a sua conta. O que você marcar agora some ao fechar a página.');changed('books');return}
+  db=d;base='data/users/'+id;mode='on';
+  const slow=setTimeout(()=>banner('Suas marcações estão demorando para carregar. A leitura funciona normalmente.'),10000);
+  for(const l of LISTS)col(l).onSnapshot(s=>{
+    const m=new Map(s.docs.map(x=>[x.id,x.data()]));
+    for(const [p,q]of queue){const [a,b]=p.split('/');if(a===l)q.value?m.set(b,q.value):m.delete(b)}
+    data[l]=m;
+    if(!s.metadata.fromCache){loaded.add(l);if(LISTS.every(x=>loaded.has(x))){clearTimeout(slow);banner('');homeNote()}}
+    changed(l);
+  },e=>{clearTimeout(slow);banner('Perdi a conexão com as suas marcações. Feche e abra a página para tentar de novo.')});
+}
+
+// ---------- Texto bíblico ----------
+const cache=new Map();
+let trans=mem.get('trans')||'blivre';
+async function bibleBook(id){
+  const k=trans+'/'+id;
+  if(!cache.has(k))cache.set(k,(async()=>{
+    if(trans!=='blivre'){
+      const d=await getDoc('bible',trans+'-'+id);
+      if(!d)throw Error('sem texto');
+      return JSON.parse(d.j);
+    }
+    const r=await fetch('biblia/'+id.toLowerCase()+'.json');
+    if(!r.ok)throw Error(r.status);
+    return r.json();
+  })());
+  try{return await cache.get(k)}catch(e){cache.delete(k);throw e}
+}
+const verseText=async([b,c,v])=>(await bibleBook(b))[c-1]?.[v-1]??'';
+
+// ---------- Leitura ----------
+let tab='ler',pos=mem.get('pos'),sel=new Set(),chapter=[],loadNo=0;
+if(!Array.isArray(pos)||!COUNTS[pos[0]]?.[pos[1]-1])pos=['GEN',1];
+const slug=()=>pos[0].toLowerCase()+'-'+pos[1];
+const fromHash=()=>{const m=location.hash.match(/^#([1-3a-z]{3})-(\d+)$/i),b=m?.[1].toUpperCase();return m&&COUNTS[b]?.[m[2]-1]?[b,+m[2]]:null};
+async function openChapter(goTo){
+  const no=++loadNo;
+  sel.clear();closeSheet();mem.set('pos',pos);
+  if(location.hash!=='#'+slug())history.replaceState(null,'','#'+slug());
+  $('#where').textContent=Canon.name(pos[0])+' '+pos[1];
+  try{
+    if(trans!=='blivre'&&mode==='wait')return;
+    const b=await bibleBook(pos[0]);
+    if(no!==loadNo)return;
+    chapter=b[pos[1]-1]||[];
+  }catch{
+    if(no!==loadNo)return;
+    chapter=[];$('#text').innerHTML='<p>Não consegui abrir este livro. Confira a conexão.</p><button class="btn main" data-a="retry">Tentar de novo</button>';return;
+  }
+  $('#text').innerHTML='<span class="num" aria-hidden="true">'+pos[1]+'</span>'+chapter.map((t,i)=>t?`<span class="v" role="button" tabindex="0" data-v="${i+1}"><sup>${i+1}</sup>${esc(t)}</span> `:'').join('');
+  paint();
+  $('#main').scrollTop=0;
+  if(goTo){const e=$(`#text [data-v="${goTo}"]`);e?.scrollIntoView({block:'center'});if(e){sel.add(goTo);paint();drawSheet()}}
+}
+const hlDoc=()=>data.hl.get(pos[0]+'-'+pos[1])?.v||{};
+function paint(){
+  const h=hlDoc(),noted=new Set();
+  for(const n of data.notes.values())if(n.b===pos[0]&&n.c===pos[1])n.v.forEach(v=>noted.add(v));
+  for(const e of document.querySelectorAll('#text .v')){
+    const v=+e.dataset.v,l=index.level(keyOf(pos[0],pos[1],v)),c=['v',l,COLORS[h[v]]?h[v]:'',sel.has(v)?'sel':''].filter(Boolean).join(' ');
+    if(e.className!==c)e.className=c;
+    const has=!!e.querySelector('.n');
+    if(noted.has(v)&&!has)e.querySelector('sup').insertAdjacentHTML('afterend','<i class="n" title="Tem nota"></i>');
+    if(!noted.has(v)&&has)e.querySelector('.n').remove();
+  }
+  const n=index.chapter.get(pos[0]+'.'+pos[1])?.length||0,b=$('#chap');
+  b.hidden=!n;b.innerHTML=`<span>${n===1?'1 comentário':n+' comentários'} sobre o capítulo</span><span>Ver</span>`;
+}
+function step(d){
+  let[b,c]=pos,i=Canon.order[b];c+=d;
+  if(c<1){if(!i)return;b=Canon.ids[i-1];c=COUNTS[b].length}
+  else if(c>COUNTS[b].length){if(i===65)return;b=Canon.ids[i+1];c=1}
+  pos=[b,c];openChapter();
+}
+function goRef(r){pos=[r[0],r[1]];setTab('ler');openChapter(r[2]||0)}
+
+// ---------- Painel do versículo ----------
+function closeSheet(){$('#sheet').hidden=true;$('#sheet').classList.remove('tall');$('#app').classList.remove('open')}
+function citeHTML(list){
+  const by=new Map();
+  for(const e of list){if(!by.has(e.bk))by.set(e.bk,[]);if(!by.get(e.bk).includes(e.it))by.get(e.bk).push(e.it)}
+  return[...by].map(([bk,items])=>{
+    const b=data.books.get(bk);if(!b)return'';
+    items.sort((x,y)=>(x.l==='d'?0:1)-(y.l==='d'?0:1)||x.p-y.p);
+    return`<section class="src"><h3>${esc(b.title)}${b.author?`<span class="soft">, ${esc(b.author)}</span>`:''}</h3>${items.map(i=>`<div class="cite"><div class="m">${i.ok?`<b>${i.l==='d'?'Discutido':'Citado'}</b>`:''}<span>${esc(i.r)}${i.i?' (deduzida)':''}</span><span>p. ${i.p+(i.f?0:b.off||0)}</span></div>${i.t?`<p>${esc(i.t)}</p>`:`<p class="small">${esc(i.x)}</p>`}${i.q?`<q>${esc(i.q)}</q>`:''}${i.f?'<p class="small soft">Lido de foto. Confira no livro.</p>':''}</div>`).join('')}</section>`;
+  }).join('');
+}
+let sheetChapter=false;
+function openSheet(title,html){
+  const s=$('#sheet');s.hidden=false;$('#app').classList.add('open');
+  s.querySelector('h3').textContent=title;s.querySelector('.in').innerHTML=html;
+  s.querySelector('[data-a=tall]').textContent=s.classList.contains('tall')?'Reduzir':'Ampliar';
+}
+function drawSheet(){
+  if(sheetChapter){openSheet(Canon.name(pos[0])+' '+pos[1],citeHTML(index.chapter.get(pos[0]+'.'+pos[1])||[]));return}
+  if(!sel.size||tab!=='ler'){closeSheet();return}
+  const vs=[...sel].sort((a,b)=>a-b),h=hlDoc(),notes=[...data.notes].filter(([,n])=>n.b===pos[0]&&n.c===pos[1]&&n.v.some(v=>sel.has(v)));
+  const cites=vs.flatMap(v=>index.verse.get(keyOf(pos[0],pos[1],v))||[]);
+  openSheet(versesLabel(pos[0],pos[1],vs),`<div class="dots">${Object.keys(COLORS).map(c=>`<button class="dot" style="background:var(--${c})" data-a="color" data-c="${c}" aria-label="Destacar em ${COLORS[c].toLowerCase()}" aria-pressed="${vs.every(v=>h[v]===c)}"></button>`).join('')}${vs.some(v=>h[v])?'<button class="btn" data-a="color" data-c="">Limpar</button>':''}</div>
+  <div class="acts"><button class="btn" data-a="note">Anotar</button><button class="btn" data-a="copy">Copiar</button></div>
+  ${notes.map(([id,n])=>`<button class="mynote" data-a="note" data-id="${esc(id)}">${esc(n.t)}</button>`).join('')}
+  ${cites.length?citeHTML(cites):`<p class="soft">${data.books.size?'Nenhum livro seu cita este texto.':'Adicione um livro na aba Livros para ver aqui o que ele diz sobre este texto.'}</p>`}`);
+}
+function setColor(c){
+  if(!canSave())return;
+  const v={...hlDoc()};
+  for(const x of sel)c?v[x]=c:delete v[x];
+  put('hl',pos[0]+'-'+pos[1],Object.keys(v).length?{v}:null);
+}
+async function copyVerses(){
+  const vs=[...sel].sort((a,b)=>a-b),t=vs.map(v=>chapter[v-1]).join(' ')+'\n'+versesLabel(pos[0],pos[1],vs)+' ('+(trans==='blivre'?'BLIVRE':data.trans.get(trans)?.name||'')+')';
+  try{await navigator.clipboard.writeText(t);toast('Copiado')}catch{toast('O navegador não deixou copiar.')}
+}
+
+// ---------- Janelas ----------
+const dlg=$('#dlg');let draft=null;
+const dialog=html=>{dlg.firstElementChild.innerHTML=html;if(!dlg.open)dlg.showModal();dlg.scrollTop=0};
+const closeBtn='<button class="btn" data-a="dclose">Fechar</button>';
+dlg.addEventListener('close',()=>{draft=null});
+function noteDialog(d){
+  draft=d;
+  dialog(`<header><h3>${esc(versesLabel(d.b,d.c,d.v))}</h3><button class="btn" data-a="dclose">Cancelar</button></header><textarea id="ntext" rows="8" aria-label="Nota" placeholder="Escreva sua nota">${esc(d.t)}</textarea><div class="acts"><button class="btn main" data-a="nsave">Salvar</button>${d.id?'<button class="btn bad" data-a="ndel">Apagar nota</button>':''}</div>`);
+  $('#ntext').focus();
+}
+function pickDialog(){
+  const list=(a,z)=>BOOKS.slice(a,z).map(b=>`<button data-a="pbook" data-b="${b[0]}">${b[1]}</button>`).join('');
+  dialog(`<header><h3>Ir para</h3>${closeBtn}</header><input id="q" type="text" placeholder="Livro, passagem ou palavra" aria-label="Buscar" autocomplete="off"><div id="found" style="display:grid;gap:8px"></div><div id="all" style="display:grid;gap:10px"><h3>Antigo Testamento</h3><div class="names">${list(0,39)}</div><h3>Novo Testamento</h3><div class="names">${list(39,66)}</div></div>`);
+}
+const plain=s=>s.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase();
+function pickInput(q){
+  $('#all').hidden=!!q;
+  if(!q){$('#found').innerHTML='';return}
+  const cap=q.replace(/^((?:[1-3]\s*)?)(\p{L})/u,(_,a,b)=>a+b.toUpperCase()),m=Parser.mentions(cap,'pt')[0],r=m&&Vers.valid(m.a,'common')?m.a:null;
+  $('#found').innerHTML=(r?`<button class="btn main" data-a="goto" data-r="${r.join('.')}">Abrir ${esc(refLabel(r))}</button>`:'')+BOOKS.filter(b=>plain(b[1]).includes(plain(q))).map(b=>`<button class="btn" data-a="pbook" data-b="${b[0]}">${b[1]}</button>`).join('')+(q.length>2&&!r?'<button class="btn" data-a="words">Procurar na Bíblia inteira</button>':'')+'<div id="hits"></div>';
+}
+async function words(){
+  const q=plain($('#q').value.trim()),box=$('#hits');let n=0,html='';
+  for(const[i,b]of Canon.ids.entries()){
+    if(!box.isConnected)return;
+    if(i%6===0)box.textContent=`Procurando… ${Math.round(i/66*100)}%`;
+    let t;try{t=await bibleBook(b)}catch{box.textContent='A busca parou por falta de conexão.';return}
+    t.forEach((c,ci)=>c.forEach((v,vi)=>{if(plain(v).includes(q)&&++n<=150)html+=`<button class="row" data-a="goto" data-r="${b}.${ci+1}.${vi+1}"><span class="small soft">${esc(refLabel([b,ci+1,vi+1]))}</span><p>${esc(v)}</p></button>`}));
+  }
+  if(box.isConnected)box.innerHTML=`<p class="soft">${n?plural(n,'versículo','versículos')+(n>150?'. Mostrando os 150 primeiros.':''):'Nada encontrado.'}</p>`+html;
+}
+const ask=(title,text,action,label)=>dialog(`<header><h3>${esc(title)}</h3></header><p>${esc(text)}</p><div class="acts"><button class="btn bad" ${action}>${esc(label)}</button>${closeBtn}</div>`);
+
+// ---------- Marcações ----------
+let kind='hl',filter='';
+function drawMarks(){
+  const el=$('#v-marcas'),head=`<div class="head"><h2>Marcações</h2><div class="seg"><button data-a="kind" data-k="hl" aria-pressed="${kind==='hl'}">Destaques</button><button data-a="kind" data-k="notes" aria-pressed="${kind==='notes'}">Notas</button></div></div>`;
+  if(kind==='notes'){
+    const l=[...data.notes].sort((a,b)=>b[1].d-a[1].d);
+    el.innerHTML=head+(l.map(([id,n])=>`<div class="row"><button class="link" data-a="goto" data-r="${n.b}.${n.c}.${Math.min(...n.v)}">${esc(versesLabel(n.b,n.c,n.v))}</button><button class="mynote" data-a="note" data-id="${esc(id)}">${esc(n.t)}</button></div>`).join('')||'<p class="soft">Toque em um ou mais versículos na leitura e escolha Anotar.</p>');
+    return;
+  }
+  const l=[];
+  for(const[id,d]of data.hl){const[b,c]=id.split('-');for(const v in d.v)if(COLORS[d.v[v]]&&(!filter||d.v[v]===filter))l.push([[b,+c,+v],d.v[v]])}
+  l.sort((a,b)=>cmpRef(a[0],b[0]));
+  el.innerHTML=head+`<div class="dots" style="margin-bottom:10px"><button class="btn" data-a="filter" data-c="" aria-pressed="${!filter}">Todas</button>${Object.keys(COLORS).map(c=>`<button class="dot" style="background:var(--${c})" data-a="filter" data-c="${c}" aria-label="Só ${COLORS[c].toLowerCase()}" aria-pressed="${filter===c}"></button>`).join('')}</div>`+(l.slice(0,400).map(([r,c])=>`<button class="row" data-a="goto" data-r="${r.join('.')}"><span class="small soft">${esc(refLabel(r))}</span><p><span class="mark" style="background:var(--${c})" data-t="${r.join('.')}"></span></p></button>`).join('')||'<p class="soft">Toque em um versículo na leitura e escolha uma cor.</p>')+(l.length>400?'<p class="soft">Mostrando os 400 primeiros. Filtre por cor para ver menos.</p>':'');
+  for(const e of el.querySelectorAll('[data-t]')){const[b,c,v]=e.dataset.t.split('.');verseText([b,+c,+v]).then(t=>e.textContent=t,()=>{})}
+}
+
+// ---------- Livros ----------
+let run=null,sample=null,limits=null;
+const docsOf=bk=>[...data.cites].filter(([,d])=>d.bk===bk).sort((a,b)=>a[1].n-b[1].n);
+function stats(bk){const s={all:0,ok:0,d:0};for(const[,x]of docsOf(bk))for(const i of x.items){s.all++;if(i.ok)s.ok++;if(i.l==='d')s.d++}return s}
+let openBook='';
+function drawBooks(){
+  const el=$('#v-livros'),list=[...data.books].sort((a,b)=>a[1].d-b[1].d);
+  const add=OFF?'<div class="acts"><button class="btn main" data-a="restore">Restaurar cópia</button><button class="btn" data-a="addfile">Adicionar PDF</button></div>':`<div class="acts"><button class="btn main" data-a="addfile">Adicionar PDF ou texto</button><button class="btn" data-a="photos">Fotografar páginas</button></div>`;
+  if(!list.length){el.innerHTML=mode==='wait'||(mode==='on'&&!loaded.has('books'))?'<h2>Livros</h2><p class="soft">Carregando…</p>':OFF?'<div class="empty"><h2>Traga seus livros comentados</h2><p>No app do Claude, gere os resumos, abra Ajustes e toque em Baixar cópia. Depois restaure o arquivo aqui.</p><button class="btn" data-a="restore">Restaurar cópia</button><p>Também dá para adicionar um PDF aqui. Os versículos citados ficam marcados, sem resumo.</p><button class="btn" data-a="addfile">Adicionar PDF ou texto</button></div>':`<div class="empty"><h2>Seus livros comentam sua leitura</h2><p>Adicione um PDF. O app acha os versículos citados e marca cada um no texto. Depois o Claude resume o que o autor diz sobre eles.</p><button class="btn" data-a="addfile">Adicionar PDF ou texto</button><button class="btn" data-a="photos">Fotografar páginas de livro em papel</button></div>`;return}
+  el.innerHTML=`<div class="head"><h2>Livros</h2>${add}</div>`+list.map(([id,b])=>{
+    const s=stats(id),mine=run?.bk===id,pc=s.all?Math.round(s.ok/s.all*100):0,left=s.all-s.ok,on=openBook===id;
+    return`<article class="book"><div><h3>${esc(b.title)}</h3><p class="soft">${b.author?esc(b.author)+'. ':''}${plural(s.all,'referência','referências')}, ${s.d.toLocaleString('pt-BR')} ${s.d===1?'discutida':'discutidas'}. ${b.num==='hebrew'?'Numeração hebraica, convertida.':'Numeração das Bíblias em português.'}</p></div>
+    ${left?`<div class="meter" role="progressbar" aria-valuenow="${pc}" aria-valuemin="0" aria-valuemax="100" aria-label="Análise"><i style="width:${pc}%"></i></div><p class="small soft">${mine?`Analisando, ${pc}%. Mantenha esta página aberta.`:OFF?`${plural(left,'referência está','referências estão')} sem resumo. Os resumos são feitos no app do Claude.`:`Faltam resumos de ${plural(left,'referência','referências')}. Isso usa o limite do seu plano do Claude, em cerca de ${plural(calls(id),'pedido','pedidos')}.`}</p>`:''}
+    <div class="acts">${left&&!OFF?mine?'<button class="btn" data-a="stop">Pausar</button>':`<button class="btn main" data-a="analyze" data-id="${id}" ${run?'disabled':''}>${s.ok?'Continuar resumos':'Gerar resumos'}</button>`:''}<button class="btn" data-a="refs" data-id="${id}" aria-expanded="${on}">${on?'Ocultar referências':'Ver referências'}</button><button class="btn" data-a="edit" data-id="${id}">Editar</button>${OFF?'':`<button class="btn" data-a="photos" data-id="${id}" ${run?'disabled':''}>Fotografar mais páginas</button>`}</div>
+    ${on?refsHTML(id):''}</article>`}).join('');
+}
+function refsHTML(id){
+  const m=new Map();
+  for(const[,d]of docsOf(id))for(const i of d.items){const k=i.a.join('.');if(!m.has(k))m.set(k,{r:i.a,d:0});if(i.l==='d')m.get(k).d=1}
+  const l=[...m.values()].sort((a,b)=>cmpRef(a.r,b.r));let last='';
+  return'<div>'+l.slice(0,1500).map(x=>{const h=x.r[0]!==last?`${last?'</div>':''}<h3 style="margin:14px 0 8px">${Canon.name(last=x.r[0])}</h3><div class="refs">`:'';return h+`<button data-a="goto" data-r="${x.r.join('.')}" ${x.d?'style="color:var(--key)"':''}>${x.r[1]}${x.r[2]?':'+x.r[2]:''}</button>`}).join('')+'</div></div>';
+}
+const lib=src=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=src;s.onload=ok;s.onerror=()=>no(Error('Não consegui carregar o leitor de PDF. Confira a conexão.'));document.head.append(s)});
+async function pdfPages(file,tick){
+  if(!window.pdfjsLib){const u=OFF?'pdfjs/':'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/';await lib(u+'pdf.min.js');await lib(u+'pdf.worker.min.js')}
+  let doc;
+  try{doc=await pdfjsLib.getDocument({data:await file.arrayBuffer(),isEvalSupported:false,disableFontFace:true}).promise}
+  catch(e){throw Error(e?.name==='PasswordException'?'Este PDF está protegido por senha.':'Não consegui abrir este PDF.')}
+  const out=[];
+  for(let n=1;n<=doc.numPages;n++){
+    const p=await doc.getPage(n),c=await p.getTextContent();
+    out.push({n,t:Extract.clean(c.items.map(i=>(i.str??'')+(i.hasEOL?'\n':'')).join(''))});
+    p.cleanup();
+    if(n%5===0){tick(n,doc.numPages);await new Promise(r=>setTimeout(r))}
+  }
+  doc.destroy();
+  if(out.reduce((a,p)=>a+p.t.length,0)<Math.max(100,out.length*20))throw Error('Este PDF não tem texto selecionável, só imagens. Passe por um OCR antes, ou me envie na conversa.');
+  return out;
+}
+function textPages(t){
+  const out=[];let cur='';
+  const push=()=>{const c=Extract.clean(cur);if(c)out.push({n:out.length+1,t:c});cur=''};
+  for(const l of t.split(/\r?\n/)){if(cur.length+l.length>2500&&cur)push();cur+=l+'\n'}
+  push();return out;
+}
+let imp=null;
+async function importFile(file){
+  dialog('<h3>Lendo o arquivo</h3><p id="tick" class="soft" role="status">Abrindo…</p>');
+  try{
+    const pdf=/\.pdf$/i.test(file.name)||file.type==='application/pdf';
+    const pages=pdf?await pdfPages(file,(n,all)=>{const t=$('#tick');if(t)t.textContent=`Página ${n} de ${all}`}):textPages(await file.text());
+    const scan=Extract.read(pages);
+    imp={scan,pages:pages.length,title:file.name.replace(/\.[^.]+$/,'').replace(/_/g,' '),pdf};
+    const e=scan.ev,n=scan.list.reduce((a,x)=>a+x.ms.length,0),eg=l=>[...new Set(l)].slice(0,3).join(', ');
+    if(!n){dialog(`<header><h3>Nenhuma referência encontrada</h3>${closeBtn}</header><p>Li ${plural(pages.length,'página','páginas')} e não achei citações bíblicas no formato livro, capítulo e versículo.</p>`);return}
+    dialog(`<header><h3>Adicionar livro</h3>${closeBtn}</header>
+    <p>${plural(n,'referência encontrada','referências encontradas')} em ${plural(pages.length,'página','páginas')}.${scan.index?` ${plural(scan.index,'página de índice ignorada','páginas de índice ignoradas')}.`:''}${scan.empty?` ${plural(scan.empty,'página sem texto','páginas sem texto')}.`:''}</p>
+    <label class="f">Título<input id="btitle" type="text" value="${esc(imp.title)}"></label><label class="f">Autor<input id="bauthor" type="text"></label>
+    ${pdf?'<label class="f">Número impresso na página 1 do arquivo<input id="bfirst" type="number" value="1"><span class="small soft">Se a página 21 do PDF é a página 1 do livro, escreva -19.</span></label>':''}
+    <label class="f">Numeração dos versículos no livro<select id="bnum"><option value="common">Das Bíblias em português</option><option value="hebrew" ${e.guess==='hebrew'?'selected':''}>Do texto hebraico</option></select></label>
+    <p class="small soft">${esc(!e.sure?'Há poucas pistas sobre a numeração. Confira na introdução do livro. Em dúvida, deixe a das Bíblias em português.':e.guess==='hebrew'?`O livro parece seguir o texto hebraico, porque só nele existem ${eg(e.heb)}. O app converte para a sua Bíblia.`:`O livro parece seguir as Bíblias em português, porque só nelas existem ${eg(e.com)}.`)}</p>
+    <button class="btn main" data-a="addbook">Adicionar</button>`);
+  }catch(e){dialog(`<header><h3>Não deu certo</h3>${closeBtn}</header><p>${esc(e?.message||'Não consegui ler o arquivo.')}</p>`)}
+}
+async function addBook(btn){
+  if(!imp||!canSave())return;
+  const title=$('#btitle').value.trim();
+  if(!title){$('#btitle').focus();toast('Escreva o título do livro.');return}
+  btn.disabled=true;btn.textContent='Salvando…';
+  const num=$('#bnum').value,id=uid(),blocks=Extract.blocks(imp.scan,num),b={title,author:$('#bauthor').value.trim(),num,off:(parseInt($('#bfirst')?.value)||1)-1,d:Date.now()};
+  try{
+    for(const[n,x]of blocks.entries()){
+      await put('texts',id+'-'+n,{bk:id,n,pages:x.pages});
+      await put('cites',id+'-'+n,{bk:id,n,items:x.items});
+      btn.textContent=`Salvando… ${Math.round((n+1)/blocks.length*100)}%`;
+    }
+    await put('books',id,b); // por último: livro incompleto não aparece
+    imp=null;dlg.close();setTab('livros');toast('Livro adicionado. Os versículos já estão marcados.');
+  }catch{btn.disabled=false;btn.textContent='Tentar de novo'}
+}
+// Lotes de até 40 referências, com as páginas em que elas aparecem
+function batches(items){const p=items.filter(i=>!i.ok),out=[];for(let i=0;i<p.length;i+=40)out.push(p.slice(i,i+40));return out}
+const calls=bk=>docsOf(bk).reduce((a,[,d])=>a+batches(d.items).length,0);
+const WHY={not_granted:'Você precisa permitir que o app use o Claude. Feche e abra a página para ver o pedido de novo.',sampling_disabled:'O Claude não está disponível para esta conta.',rate_limited:'O limite de uso foi atingido por enquanto. O que já foi feito está salvo. Continue mais tarde.',session_expired:'Entre de novo na sua conta e continue.'};
+async function useClaude(){sample??=await window.claude?.use?.('sample').catch(()=>null);if(!sample)toast('O Claude não está disponível nesta tela. Abra o app logado na sua conta.',7000);return sample}
+async function analyze(bk){
+  if(run||!canSave()||!await useClaude())return;
+  const me=run={bk,ctl:new AbortController()},book=data.books.get(bk),jobs=docsOf(bk).filter(([,d])=>d.items.some(i=>!i.ok)).map(x=>x[0]);
+  let bad=0,stop='';drawBooks();
+  let lock;try{lock=await navigator.wakeLock?.request('screen')}catch{}
+  const worker=async()=>{
+    while(jobs.length&&!stop&&run===me){
+      const id=jobs.shift();
+      try{
+        const texts=await getDoc('texts',id);
+        if(!texts)throw{code:'missing'};
+        const n=batches(data.cites.get(id)?.items||[]).length;
+        for(let k=0;k<n&&run===me&&!stop;k++){
+          const doc=data.cites.get(id);if(!doc)return;
+          const batch=batches(doc.items)[0];if(!batch)break;
+          const need=new Set(batch.map(i=>i.p)),pages=n===1?texts.pages:texts.pages.filter(p=>need.has(p.n));
+          const ans=await sample.json(Extract.prompt(book,pages,batch),{signal:me.ctl.signal});
+          const now=data.cites.get(id);if(!now||run!==me)return;
+          // A lista pode ter vindo de novo do banco: casa pelo conteúdo
+          const key=i=>[i.a,i.z,i.r,i.p,i.x].join('|'),pool=now.items.filter(i=>!i.ok),mine=batch.map(b=>{const at=pool.findIndex(i=>key(i)===key(b));return at<0?b:pool.splice(at,1)[0]});
+          await put('cites',id,{...now,items:Extract.apply(ans,pages,mine,now.items,book.num)});
+          bad=0;
+        }
+      }catch(e){
+        if(e?.code==='cancelled')return;
+        if(['invalid_json','incomplete','refused','empty_completion','missing','upstream_error'].includes(e?.code)&&++bad<3)continue;
+        stop=WHY[e?.code]||'A análise parou por um erro. O que já foi feito está salvo. Toque em Continuar resumos.';
+      }
+    }
+  };
+  await Promise.all([worker(),worker()]);
+  lock?.release?.().catch?.(()=>{});
+  if(run!==me)return;
+  run=null;if(tab==='livros')drawBooks();
+  const left=calls(bk);
+  toast(stop||(left?'Alguns trechos falharam. Toque em Continuar resumos para tentar de novo.':'Resumos prontos.'),8000);
+}
+function photoDialog(id){
+  const b=data.books.get(id);
+  dialog(`<header><h3>Fotografar páginas</h3>${closeBtn}</header><p>Tire uma foto por página, com boa luz e a página inteira no quadro. O Claude lê as fotos e resume o que o autor diz sobre cada versículo. As fotos não ficam guardadas.</p>
+  ${b?'':'<label class="f">Título<input id="btitle" type="text"></label><label class="f">Autor<input id="bauthor" type="text"></label><label class="f">Numeração dos versículos no livro<select id="bnum"><option value="common">Das Bíblias em português</option><option value="hebrew">Do texto hebraico</option></select></label>'}
+  <label class="f">Número da primeira página fotografada<input id="pfirst" type="number" min="1" value="1"></label><p class="small soft">Selecione as fotos na ordem das páginas, em sequência.</p><button class="btn main" data-a="shoot" data-id="${esc(id||'')}">Escolher ou tirar fotos</button><p id="tick" class="soft" role="status"></p>`);
+}
+let shoot=null;
+async function readPhotos(files){
+  const s=shoot;shoot=null;
+  if(!s||!files.length||!canSave()||!await useClaude())return;
+  const tick=t=>{const e=$('#tick');if(e)e.textContent=t},btn=dlg.querySelector('[data-a=shoot]');if(btn)btn.disabled=true;
+  let first=s.first,count=0;const blur=[];
+  try{
+    limits??=await sample.limits().catch(()=>null);
+    if(!limits?.images)throw Error('Esta tela não consegue enviar fotos ao Claude. Tente pelo Safari.');
+    let id=s.id,b=data.books.get(id);
+    if(!b){id=uid();b={title:s.title,author:s.author,num:s.num,off:0,d:Date.now()}}
+    const size=Math.min(2,limits.images.maxCount||1);
+    for(let i=0;i<files.length;i+=size){
+      const part=files.slice(i,i+size);
+      tick(`Lendo ${i+1} de ${files.length}. Mantenha esta janela aberta.`);
+      const ans=await sample.json(Extract.photoPrompt(b,first,part.length),{images:part});
+      const items=Extract.fromPhotos(ans,first,part.length,b.num);
+      for(const u of Array.isArray(ans?.unreadable)?ans.unreadable:[])if(u>=1&&u<=part.length)blur.push(first+u-1);
+      if(items.length){await put('cites',id+'-f'+uid(),{bk:id,n:10000+first,items});count+=items.length}
+      if(!data.books.has(id)&&items.length)await put('books',id,b);
+      first+=part.length;
+    }
+    dialog(`<header><h3>Pronto</h3>${closeBtn}</header><p>${count?plural(count,'referência adicionada','referências adicionadas')+'.':'Não achei referências bíblicas nestas páginas.'}${blur.length?' Refaça as fotos das páginas '+blur.join(', ')+', que ficaram ilegíveis.':''}</p>`);
+  }catch(e){dialog(`<header><h3>A leitura parou</h3>${closeBtn}</header><p>${esc(WHY[e?.code]||(e?.code==='image_rejected'?'Uma das fotos não foi aceita. Tente outra foto.':e instanceof Error?e.message:'Não consegui ler as fotos. Tente de novo.'))}${count?` ${plural(count,'referência já foi salva','referências já foram salvas')}. Continue da página ${first}.`:''}</p>`)}
+}
+async function delBook(id){
+  if(run?.bk===id)stopRun();
+  dlg.close();toast('Apagando…');
+  const docs=docsOf(id).map(x=>x[0]);
+  try{await put('books',id,null);for(const d of docs){await put('cites',d,null);if(!/-f/.test(d.slice(id.length)))await put('texts',d,null)}toast('Livro apagado')}catch{}
+}
+function stopRun(){run?.ctl.abort();run=null;drawBooks()}
+
+// ---------- Ajustes ----------
+let downloads=null;
+const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Feche, conecte à internet e abra de novo.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p></div>`;
+addEventListener('offline-status',()=>{if(tab==='ajustes')drawSettings();if(OFF)homeNote()});
+const homeNote=()=>{if(OFF&&!window.OFFLINE.home)banner('Antes de marcar qualquer coisa, adicione o app à Tela de Início e abra pelo ícone. O que você marcar aqui no Safari pode não aparecer lá.')};
+function drawSettings(){
+  const size=mem.get('size')||19,lines=!!mem.get('lines');
+  $('#v-ajustes').innerHTML=`<h2>Ajustes</h2>
+  <div class="set"><h3>Texto</h3><div class="acts"><button class="btn" data-a="size" data-d="-1" aria-label="Diminuir texto">A−</button><button class="btn" data-a="size" data-d="1" aria-label="Aumentar texto">A+</button><span class="soft" style="align-self:center">${size} px</span></div><div class="seg"><button data-a="lines" data-l="" aria-pressed="${!lines}">Texto corrido</button><button data-a="lines" data-l="1" aria-pressed="${lines}">Um por linha</button></div></div>
+  <div class="set"><h3>Tradução</h3>${[['blivre','Bíblia Livre'],...[...data.trans].map(([id,t])=>[id,t.name])].map(([id,n])=>`<div class="opt"><button class="opt" data-a="trans" data-id="${esc(id)}" aria-pressed="${trans===id}"><span>${esc(n)}</span>${trans===id?'<b style="color:var(--key)">Em uso</b>':''}</button>${id==='blivre'?'':`<button class="btn bad" data-a="deltrans" data-id="${esc(id)}">Apagar</button>`}</div>`).join('')}<button class="btn" data-a="addbible">Importar outra tradução</button><p class="small soft">Aceita JSON com 66 livros ou Zefania XML. O arquivo fica só ${OFF?'neste aparelho':'na sua conta'}.</p></div>
+  ${OFF?offlineHTML():`<div class="set"><h3>Colocar na Tela de Início do iPhone</h3><ol><li>Abra o link deste app no Safari e entre na sua conta do Claude.</li><li>Toque em Compartilhar e depois em Adicionar à Tela de Início.</li><li>Deixe ligada a opção Abrir como App, se ela aparecer, e toque em Adicionar.</li></ol><claude-share></claude-share><p class="small soft">O app precisa de internet para abrir.</p></div>`}
+  <div class="set"><h3>Cópia de segurança</h3><div class="acts"><button class="btn" data-a="backup" ${downloads?'':'hidden'}>Baixar cópia</button><button class="btn" data-a="restore">Restaurar cópia</button></div><p class="small soft">Inclui destaques, notas e livros. Restaurar acrescenta ao que já existe e atualiza os resumos dos livros, sem apagar nada.</p></div>
+  <div class="set"><h3>O que as marcas significam</h3><p><span class="v d">Texto azul</span> quer dizer que algum livro seu discute o versículo.</p><p><span class="v c"><sup>12</sup></span>Número azul sublinhado quer dizer que o versículo só foi citado, ou que o livro ainda está sem resumos.</p></div>
+  <div class="set"><p class="small soft">${esc(trans==='blivre'?CREDIT:'Tradução importada por você, para uso pessoal.')}</p></div>`;
+}
+async function importBible(file){
+  if(!canSave())return;
+  dialog('<h3>Importando tradução</h3><p id="tick" class="soft" role="status">Lendo o arquivo…</p>');
+  await new Promise(r=>setTimeout(r,50));
+  try{
+    let t=await file.arrayBuffer();try{t=new TextDecoder('utf-8',{fatal:true}).decode(t)}catch{t=new TextDecoder('windows-1252').decode(t)}
+    const b=readBible(t,file.name),id=uid();
+    for(const[i,k]of Canon.ids.entries()){await put('bible',id+'-'+k,{j:JSON.stringify(b.books[k])});const e=$('#tick');if(e)e.textContent=`Salvando ${Canon.name(k)}, ${i+1} de 66`}
+    await put('trans',id,{name:b.name});
+    useTrans(id);dlg.close();toast('Tradução em uso: '+b.name);
+  }catch(e){dialog(`<header><h3>Não deu certo</h3>${closeBtn}</header><p>${esc(e instanceof Error&&!(e instanceof SyntaxError)?e.message:'Não consegui ler ou salvar este arquivo.')}</p>`)}
+}
+function useTrans(id){trans=id;mem.set('trans',id);openChapter();if(tab==='ajustes')drawSettings()}
+async function backup(btn){
+  btn.disabled=true;
+  try{
+    const out={app:'biblia-comentada',v:1};
+    for(const l of['hl','notes','books','cites'])out[l]=Object.fromEntries(data[l]);
+    out.texts={};for(const id of data.cites.keys()){const t=await getDoc('texts',id);if(t)out.texts[id]=t}
+    await downloads.save({filename:'biblia-comentada.json',data:new Blob([JSON.stringify(out)],{type:'application/json'})});
+  }catch(e){if(!/declin|cancel/.test(e?.code||''))toast('Não consegui gerar a cópia.')}
+  btn.disabled=false;
+}
+async function restore(file){
+  if(!canSave())return;
+  try{
+    const j=JSON.parse(await file.text());
+    if(j.app!=='biblia-comentada')throw 0;
+    toast('Restaurando…',60000);
+    const obj=v=>v&&typeof v==='object'&&!Array.isArray(v)?Object.entries(v):[];
+    for(const[id,d]of obj(j.hl))await put('hl',id,{v:{...d.v,...data.hl.get(id)?.v}});
+    for(const[id,d]of obj(j.notes))if(!data.notes.has(id))await put('notes',id,d);
+    const fresh=new Set(obj(j.books).map(x=>x[0]).filter(id=>!data.books.has(id)));
+    const done=d=>(d?.items||[]).filter(i=>i.ok).length;
+    for(const[id,d]of obj(j.texts))if(fresh.has(d.bk))await put('texts',id,d);
+    // Livro que já existe recebe os resumos que faltavam
+    for(const[id,d]of obj(j.cites))if(fresh.has(d.bk)||(data.books.has(d.bk)&&(!data.cites.has(id)||done(d)>done(data.cites.get(id)))))await put('cites',id,d);
+    for(const[id,d]of obj(j.books))if(fresh.has(id))await put('books',id,d);
+    toast('Cópia restaurada');
+  }catch{toast('Este arquivo não é uma cópia deste app, ou não foi possível salvar.',7000)}
+}
+
+// ---------- Navegação e eventos ----------
+const show=()=>({marcas:drawMarks,livros:drawBooks,ajustes:drawSettings}[tab]?.());
+function setTab(t){
+  tab=t;sheetChapter=false;sel.clear();closeSheet();
+  for(const x of['ler','marcas','livros','ajustes'])$('#v-'+x).hidden=x!==t;
+  for(const b of document.querySelectorAll('#tabs button'))b.dataset.tab===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
+  $('#top').hidden=t!=='ler';$('#main').scrollTop=0;t==='ler'?paint():show();
+}
+const look=()=>{const t=$('#text');t.style.setProperty('--fs',(mem.get('size')||19)+'px');t.classList.toggle('lines',!!mem.get('lines'))};
+const toRef=s=>{const[b,c,v]=s.split('.');return[b,+c,+v]};
+const ACT={
+  prev:()=>step(-1),next:()=>step(1),pick:pickDialog,retry:()=>openChapter(),
+  chap(){sel.clear();sheetChapter=true;paint();drawSheet()},
+  tall(){$('#sheet').classList.toggle('tall');drawSheet()},
+  close(){sel.clear();sheetChapter=false;closeSheet();paint()},
+  color:e=>setColor(e.dataset.c),copy:copyVerses,
+  note(e){
+    if(!canSave())return;
+    const id=e.dataset.id,n=id&&data.notes.get(id);
+    noteDialog(n?{id,...n}:{b:pos[0],c:pos[1],v:[...sel].sort((a,b)=>a-b),t:''});
+  },
+  nsave(){const t=$('#ntext').value.trim();if(!t){$('#ntext').focus();return}const{id,b,c,v}=draft;put('notes',id||uid(),{b,c,v,t,d:Date.now()});dlg.close()},
+  ndel(){put('notes',draft.id,null);dlg.close();toast('Nota apagada')},
+  dclose:()=>dlg.close(),
+  pbook(e){const b=e.dataset.b;if(COUNTS[b].length===1){dlg.close();goRef([b,1,0]);return}dialog(`<header><h3>${Canon.name(b)}</h3><button class="btn" data-a="pick">Voltar</button></header><div class="grid">${COUNTS[b].map((_,i)=>`<button data-a="goto" data-r="${b}.${i+1}.0">${i+1}</button>`).join('')}</div>`)},
+  goto(e){if(dlg.open)dlg.close();goRef(toRef(e.dataset.r))},words,
+  kind(e){kind=e.dataset.k;drawMarks()},filter(e){filter=e.dataset.c;drawMarks()},
+  addfile(){$('#fbook').value='';$('#fbook').click()},addbook:addBook,analyze:e=>analyze(e.dataset.id),stop:stopRun,
+  refs(e){openBook=openBook===e.dataset.id?'':e.dataset.id;drawBooks()},
+  photos:e=>{if(canSave())photoDialog(e.dataset.id)},
+  shoot(e){
+    const id=e.dataset.id,first=parseInt($('#pfirst').value),title=$('#btitle')?.value.trim();
+    if(!id&&!title){$('#btitle').focus();toast('Escreva o título do livro.');return}
+    if(!(first>0)){$('#pfirst').focus();return}
+    shoot={id,first,title,author:$('#bauthor')?.value.trim()||'',num:$('#bnum')?.value};$('#fphoto').value='';$('#fphoto').click();
+  },
+  edit(e){
+    const id=e.dataset.id,b=data.books.get(id);
+    dialog(`<header><h3>Editar livro</h3>${closeBtn}</header><label class="f">Título<input id="btitle" type="text" value="${esc(b.title)}"></label><label class="f">Autor<input id="bauthor" type="text" value="${esc(b.author)}"></label><label class="f">Número impresso na página 1 do arquivo<input id="bfirst" type="number" value="${(b.off||0)+1}"></label><div class="acts"><button class="btn main" data-a="esave" data-id="${id}">Salvar</button><button class="btn bad" data-a="askdel" data-id="${id}">Apagar livro</button></div>`);
+  },
+  esave(e){const id=e.dataset.id,t=$('#btitle').value.trim();if(!t||!canSave())return;put('books',id,{...data.books.get(id),title:t,author:$('#bauthor').value.trim(),off:(parseInt($('#bfirst').value)||1)-1});dlg.close()},
+  askdel(e){const b=data.books.get(e.dataset.id);ask('Apagar '+b.title+'?','Os resumos deste livro também serão apagados. Seus destaques e notas continuam.',`data-a="delbook" data-id="${e.dataset.id}"`,'Apagar')},
+  delbook:e=>delBook(e.dataset.id),
+  size(e){mem.set('size',Math.min(32,Math.max(14,(mem.get('size')||19)+ +e.dataset.d)));look();drawSettings()},
+  lines(e){mem.set('lines',!!e.dataset.l);look();drawSettings()},
+  trans:e=>useTrans(e.dataset.id),addbible(){$('#fbible').value='';$('#fbible').click()},
+  deltrans(e){ask('Apagar esta tradução?','Você pode importar o arquivo de novo depois.',`data-a="deltrans2" data-id="${e.dataset.id}"`,'Apagar')},
+  async deltrans2(e){const id=e.dataset.id;dlg.close();if(trans===id)useTrans('blivre');try{await put('trans',id,null);for(const k of Canon.ids)await put('bible',id+'-'+k,null)}catch{}},
+  backup,restore(){$('#fback').value='';$('#fback').click()}
+};
+function toggleVerse(e){const v=+e.dataset.v;sheetChapter=false;sel.has(v)?sel.delete(v):sel.add(v);paint();drawSheet();if(sel.has(v)&&innerWidth<1000){const r=e.getBoundingClientRect(),lim=innerHeight*.46;if(r.top>lim)$('#main').scrollBy({top:r.top-lim*.5,behavior:'smooth'})}}
+document.addEventListener('click',ev=>{
+  const t=ev.target.closest('[data-tab]'),a=ev.target.closest('[data-a]'),v=ev.target.closest('#text .v');
+  if(t){setTab(t.dataset.tab)}else if(a&&!a.disabled)ACT[a.dataset.a]?.(a);else if(v&&!String(getSelection()))toggleVerse(v);
+});
+document.addEventListener('keydown',ev=>{
+  const v=ev.target.closest?.('#text .v');
+  if(v&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();toggleVerse(v)}
+  else if(ev.key==='Escape'&&!dlg.open&&!$('#sheet').hidden)ACT.close();
+  else if(tab==='ler'&&!dlg.open&&!ev.target.matches?.('input,textarea,select')){if(ev.key==='ArrowLeft')step(-1);if(ev.key==='ArrowRight')step(1)}
+});
+document.addEventListener('input',ev=>{if(ev.target.id==='q')pickInput(ev.target.value.trim())});
+$('#fbook').onchange=e=>e.target.files[0]&&importFile(e.target.files[0]);
+$('#fphoto').onchange=e=>readPhotos([...e.target.files]);
+$('#fbible').onchange=e=>e.target.files[0]&&importBible(e.target.files[0]);
+$('#fback').onchange=e=>e.target.files[0]&&restore(e.target.files[0]);
+addEventListener('hashchange',()=>{const p=fromHash();if(p&&p.join()!==pos.join()){pos=p;setTab('ler');openChapter()}});
+
+const start=s=>{
+  pos=fromHash()||pos;look();setTab(['marcas','livros','ajustes'].includes(s?.tab)?s.tab:'ler');openChapter();
+  if(s?.draft)noteDialog(s.draft);
+  connect().then(()=>{if(trans!=='blivre'&&!chapter.length)openChapter()});
+  window.claude?.use?.('downloads').then(d=>{downloads=d;if(tab==='ajustes')drawSettings()},()=>{});
+};
+const hot=window.claude?.hot;
+hot?.snapshot?.(()=>({tab,draft:draft?{...draft,t:$('#ntext')?.value??draft.t}:null}));
+hot?.ready?hot.ready(start):start(hot?.data??{});
+}

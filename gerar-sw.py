@@ -1,9 +1,10 @@
 """Gera o sw.js com a lista de arquivos do app e uma versão calculada pelo conteúdo."""
-import hashlib, json, pathlib
+import hashlib, json, pathlib, subprocess
 root = pathlib.Path(__file__).parent
 skip = {'sw.js', 'gerar-sw.py', 'README.md', '.nojekyll'}
-files = sorted(p.relative_to(root).as_posix() for p in root.rglob('*')
-               if p.is_file() and '.git' not in p.parts and p.name not in skip and 'LICENSE' not in p.name)
+# Só entra o que está no git: um arquivo ausente no site impediria o app de se guardar no aparelho
+tracked = subprocess.run(['git', 'ls-files'], cwd=root, capture_output=True, text=True, check=True).stdout.split('\n')
+files = sorted(f for f in tracked if f and pathlib.Path(f).name not in skip and 'LICENSE' not in f)
 h = hashlib.sha256()
 for f in files:
     h.update(f.encode() + (root / f).read_bytes())

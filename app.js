@@ -86,6 +86,7 @@ async function bibleBook(id){
   })());
   try{return await cache.get(k)}catch(e){cache.delete(k);throw e}
 }
+const transName=()=>trans==='blivre'?'BLIVRE':data.trans.get(trans)?.name||'';
 const verseText=async([b,c,v])=>(await bibleBook(b))[c-1]?.[v-1]??'';
 
 // ---------- Leitura ----------
@@ -97,7 +98,7 @@ async function openChapter(goTo){
   const no=++loadNo;
   sel.clear();closeSheet();mem.set('pos',pos);
   if(location.hash!=='#'+slug())history.replaceState(null,'','#'+slug());
-  $('#where').textContent=Canon.name(pos[0])+' '+pos[1];
+  $('#where').textContent=Canon.name(pos[0])+' '+pos[1];$('#ver').textContent=transName();
   try{
     if(trans!=='blivre'&&mode==='wait')return;
     const b=await bibleBook(pos[0]);
@@ -168,7 +169,7 @@ function setColor(c){
   put('hl',pos[0]+'-'+pos[1],Object.keys(v).length?{v}:null);
 }
 async function copyVerses(){
-  const vs=[...sel].sort((a,b)=>a-b),t=vs.map(v=>chapter[v-1]).join(' ')+'\n'+versesLabel(pos[0],pos[1],vs)+' ('+(trans==='blivre'?'BLIVRE':data.trans.get(trans)?.name||'')+')';
+  const vs=[...sel].sort((a,b)=>a-b),t=vs.map(v=>chapter[v-1]).join(' ')+'\n'+versesLabel(pos[0],pos[1],vs)+' ('+transName()+')';
   try{await navigator.clipboard.writeText(t);toast('Copiado')}catch{toast('O navegador não deixou copiar.')}
 }
 
@@ -208,7 +209,7 @@ const ask=(title,text,action,label)=>dialog(`<header><h3>${esc(title)}</h3></hea
 // ---------- Marcações ----------
 let kind='hl',filter='';
 function drawMarks(){
-  const el=$('#v-marcas'),head=`<div class="head"><h2>Marcações</h2><div class="seg"><button data-a="kind" data-k="hl" aria-pressed="${kind==='hl'}">Destaques</button><button data-a="kind" data-k="notes" aria-pressed="${kind==='notes'}">Notas</button></div></div>`;
+  const el=$('#v-marcas'),head=`<h2>Marcações</h2><div class="line"><button data-a="kind" data-k="hl" aria-pressed="${kind==='hl'}">Destaques</button><button data-a="kind" data-k="notes" aria-pressed="${kind==='notes'}">Notas</button></div>`;
   if(kind==='notes'){
     const l=[...data.notes].sort((a,b)=>b[1].d-a[1].d);
     el.innerHTML=head+(l.map(([id,n])=>`<div class="row"><button class="link" data-a="goto" data-r="${n.b}.${n.c}.${Math.min(...n.v)}">${esc(versesLabel(n.b,n.c,n.v))}</button><button class="mynote" data-a="note" data-id="${esc(id)}">${esc(n.t)}</button></div>`).join('')||'<p class="soft">Toque em um ou mais versículos na leitura e escolha Anotar.</p>');
@@ -229,7 +230,7 @@ let openBook='';
 function drawBooks(){
   const el=$('#v-livros'),list=[...data.books].sort((a,b)=>a[1].d-b[1].d);
   const add=OFF?'<div class="acts"><button class="btn main" data-a="restore">Restaurar cópia</button><button class="btn" data-a="addfile">Adicionar PDF</button></div>':`<div class="acts"><button class="btn main" data-a="addfile">Adicionar PDF ou texto</button><button class="btn" data-a="photos">Fotografar páginas</button></div>`;
-  if(!list.length){el.innerHTML=mode==='wait'||(mode==='on'&&!loaded.has('books'))?'<h2>Livros</h2><p class="soft">Carregando…</p>':OFF?'<div class="empty"><h2>Traga seus livros comentados</h2><p>No app do Claude, gere os resumos, abra Ajustes e toque em Baixar cópia. Depois restaure o arquivo aqui.</p><button class="btn" data-a="restore">Restaurar cópia</button><p>Também dá para adicionar um PDF aqui. Os versículos citados ficam marcados, sem resumo.</p><button class="btn" data-a="addfile">Adicionar PDF ou texto</button></div>':`<div class="empty"><h2>Seus livros comentam sua leitura</h2><p>Adicione um PDF. O app acha os versículos citados e marca cada um no texto. Depois o Claude resume o que o autor diz sobre eles.</p><button class="btn" data-a="addfile">Adicionar PDF ou texto</button><button class="btn" data-a="photos">Fotografar páginas de livro em papel</button></div>`;return}
+  if(!list.length){el.innerHTML=mode==='wait'||(mode==='on'&&!loaded.has('books'))?'<h2>Livros</h2><p class="soft">Carregando…</p>':OFF?'<div class="empty"><h2>Traga seus livros comentados</h2><p>No app do Claude, gere os resumos, abra Ajustes e toque em Baixar cópia. Depois restaure o arquivo aqui.</p><button class="btn main" data-a="restore">Restaurar cópia</button><p class="soft">Também dá para adicionar um PDF aqui. Os versículos citados ficam marcados, sem resumo.</p><button class="btn" data-a="addfile">Adicionar PDF ou texto</button></div>':`<div class="empty"><h2>Seus livros comentam sua leitura</h2><p>Adicione um PDF. O app acha os versículos citados e marca cada um no texto. Depois o Claude resume o que o autor diz sobre eles.</p><button class="btn main" data-a="addfile">Adicionar PDF ou texto</button><button class="btn" data-a="photos">Fotografar páginas</button></div>`;return}
   el.innerHTML=`<div class="head"><h2>Livros</h2>${add}</div>`+list.map(([id,b])=>{
     const s=stats(id),mine=run?.bk===id,pc=s.all?Math.round(s.ok/s.all*100):0,left=s.all-s.ok,on=openBook===id;
     return`<article class="book"><div><h3>${esc(b.title)}</h3><p class="soft">${b.author?esc(b.author)+'. ':''}${plural(s.all,'referência','referências')}, ${s.d.toLocaleString('pt-BR')} ${s.d===1?'discutida':'discutidas'}. ${b.num==='hebrew'?'Numeração hebraica, convertida.':'Numeração das Bíblias em português.'}</p></div>
@@ -388,13 +389,14 @@ const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFF
 addEventListener('offline-status',()=>{if(tab==='ajustes')drawSettings();if(OFF)homeNote()});
 const homeNote=()=>{if(OFF&&!window.OFFLINE.home)banner('Antes de marcar qualquer coisa, adicione o app à Tela de Início e abra pelo ícone. O que você marcar aqui no Safari pode não aparecer lá.')};
 function drawSettings(){
-  const size=mem.get('size')||19,lines=!!mem.get('lines');
+  const size=mem.get('size')||20,lines=!!mem.get('lines');
   $('#v-ajustes').innerHTML=`<h2>Ajustes</h2>
   <div class="set"><h3>Texto</h3><div class="acts"><button class="btn" data-a="size" data-d="-1" aria-label="Diminuir texto">A−</button><button class="btn" data-a="size" data-d="1" aria-label="Aumentar texto">A+</button><span class="soft" style="align-self:center">${size} px</span></div><div class="seg"><button data-a="lines" data-l="" aria-pressed="${!lines}">Texto corrido</button><button data-a="lines" data-l="1" aria-pressed="${lines}">Um por linha</button></div></div>
+  <div class="set"><h3>Aparência</h3><div class="seg">${[["dark","Escura"],["light","Clara"],["auto","Do aparelho"]].map(([k,n])=>`<button data-a="theme" data-t="${k}" aria-pressed="${(mem.get("theme")||"dark")===k}">${n}</button>`).join("")}</div></div>
   <div class="set"><h3>Tradução</h3>${[['blivre','Bíblia Livre'],...[...data.trans].map(([id,t])=>[id,t.name])].map(([id,n])=>`<div class="opt"><button class="opt" data-a="trans" data-id="${esc(id)}" aria-pressed="${trans===id}"><span>${esc(n)}</span>${trans===id?'<b style="color:var(--key)">Em uso</b>':''}</button>${id==='blivre'?'':`<button class="btn bad" data-a="deltrans" data-id="${esc(id)}">Apagar</button>`}</div>`).join('')}<button class="btn" data-a="addbible">Importar outra tradução</button><p class="small soft">Aceita JSON com 66 livros ou Zefania XML. O arquivo fica só ${OFF?'neste aparelho':'na sua conta'}.</p></div>
   ${OFF?offlineHTML():`<div class="set"><h3>Colocar na Tela de Início do iPhone</h3><ol><li>Abra o link deste app no Safari e entre na sua conta do Claude.</li><li>Toque em Compartilhar e depois em Adicionar à Tela de Início.</li><li>Deixe ligada a opção Abrir como App, se ela aparecer, e toque em Adicionar.</li></ol><claude-share></claude-share><p class="small soft">O app precisa de internet para abrir.</p></div>`}
   <div class="set"><h3>Cópia de segurança</h3><div class="acts"><button class="btn" data-a="backup" ${downloads?'':'hidden'}>Baixar cópia</button><button class="btn" data-a="restore">Restaurar cópia</button></div><p class="small soft">Inclui destaques, notas e livros. Restaurar acrescenta ao que já existe e atualiza os resumos dos livros, sem apagar nada.</p></div>
-  <div class="set"><h3>O que as marcas significam</h3><p><span class="v d">Texto azul</span> quer dizer que algum livro seu discute o versículo.</p><p><span class="v c"><sup>12</sup></span>Número azul sublinhado quer dizer que o versículo só foi citado, ou que o livro ainda está sem resumos.</p></div>
+  <div class="set"><h3>O que as marcas significam</h3><p><span class="v d">Texto azul com balão</span> quer dizer que algum livro seu discute o versículo.</p><p><span class="v c">Balão cinza</span> quer dizer que o versículo só foi citado, ou que o livro ainda está sem resumos.</p><p><span class="v"><i class="n"></i>Um ponto</span> ao lado do número quer dizer que você tem uma nota ali.</p></div>
   <div class="set"><p class="small soft">${esc(trans==='blivre'?CREDIT:'Tradução importada por você, para uso pessoal.')}</p></div>`;
 }
 async function importBible(file){
@@ -447,7 +449,7 @@ function setTab(t){
   for(const b of document.querySelectorAll('#tabs button'))b.dataset.tab===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
   $('#top').hidden=t!=='ler';$('#main').scrollTop=0;t==='ler'?paint():show();
 }
-const look=()=>{const t=$('#text');t.style.setProperty('--fs',(mem.get('size')||19)+'px');t.classList.toggle('lines',!!mem.get('lines'))};
+const look=()=>{const m=mem.get('theme')||'dark';document.documentElement.style.colorScheme=m==='auto'?'light dark':m;const c=$('meta[name=theme-color]');if(c)c.content=getComputedStyle(document.body).backgroundColor;const t=$('#text');t.style.setProperty('--fs',(mem.get('size')||20)+'px');t.classList.toggle('lines',!!mem.get('lines'))};
 const toRef=s=>{const[b,c,v]=s.split('.');return[b,+c,+v]};
 const ACT={
   prev:()=>step(-1),next:()=>step(1),pick:pickDialog,retry:()=>openChapter(),
@@ -482,8 +484,9 @@ const ACT={
   esave(e){const id=e.dataset.id,t=$('#btitle').value.trim();if(!t||!canSave())return;put('books',id,{...data.books.get(id),title:t,author:$('#bauthor').value.trim(),off:(parseInt($('#bfirst').value)||1)-1});dlg.close()},
   askdel(e){const b=data.books.get(e.dataset.id);ask('Apagar '+b.title+'?','Os resumos deste livro também serão apagados. Seus destaques e notas continuam.',`data-a="delbook" data-id="${e.dataset.id}"`,'Apagar')},
   delbook:e=>delBook(e.dataset.id),
-  size(e){mem.set('size',Math.min(32,Math.max(14,(mem.get('size')||19)+ +e.dataset.d)));look();drawSettings()},
+  size(e){mem.set('size',Math.min(32,Math.max(14,(mem.get('size')||20)+ +e.dataset.d)));look();drawSettings()},
   lines(e){mem.set('lines',!!e.dataset.l);look();drawSettings()},
+  theme(e){mem.set('theme',e.dataset.t);look();drawSettings()},
   trans:e=>useTrans(e.dataset.id),addbible(){$('#fbible').value='';$('#fbible').click()},
   deltrans(e){ask('Apagar esta tradução?','Você pode importar o arquivo de novo depois.',`data-a="deltrans2" data-id="${e.dataset.id}"`,'Apagar')},
   async deltrans2(e){const id=e.dataset.id;dlg.close();if(trans===id)useTrans('blivre');try{await put('trans',id,null);for(const k of Canon.ids)await put('bible',id+'-'+k,null)}catch{}},
@@ -505,6 +508,7 @@ $('#fbook').onchange=e=>e.target.files[0]&&importFile(e.target.files[0]);
 $('#fphoto').onchange=e=>readPhotos([...e.target.files]);
 $('#fbible').onchange=e=>e.target.files[0]&&importBible(e.target.files[0]);
 $('#fback').onchange=e=>e.target.files[0]&&restore(e.target.files[0]);
+matchMedia('(prefers-color-scheme: dark)').addEventListener?.('change',()=>look());
 addEventListener('hashchange',()=>{const p=fromHash();if(p&&p.join()!==pos.join()){pos=p;setTab('ler');openChapter()}});
 
 const start=s=>{

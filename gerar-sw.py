@@ -14,19 +14,19 @@ for f in sorted(x for x in tracked if x.startswith('inter/')):
     hi.update(f.encode() + (root / f).read_bytes())
 (root / 'sw.js').write_text('''// Gerado por gerar-sw.py. Não edite à mão.
 const CACHE = 'biblia-comentada-%s';
-const INTER = 'bc-inter-%s';
+const INTER = 'bc-inter2-%s';
 const FILES = %s;
 self.addEventListener('install', e => e.waitUntil(
   caches.open(CACHE).then(c => c.addAll(['./', ...FILES].map(f => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', e => e.waitUntil(
-  caches.keys().then(ks => Promise.all(ks.filter(k => (k.startsWith('biblia-comentada-') || k.startsWith('bc-inter-')) && k !== CACHE && k !== INTER).map(k => caches.delete(k)))).then(() => self.clients.claim())));
+  caches.keys().then(ks => Promise.all(ks.filter(k => (k.startsWith('biblia-comentada-') || k.startsWith('bc-inter')) && k !== CACHE && k !== INTER).map(k => caches.delete(k)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
   if (e.request.method !== 'GET' || new URL(e.request.url).origin !== location.origin) return;
   if (new URL(e.request.url).pathname.includes('/inter/')) {
     e.respondWith(caches.open(INTER).then(async c => {
       const hit = await c.match(e.request);
       if (hit) return hit;
-      const r = await fetch(e.request);
+      const r = await fetch(new Request(e.request.url, { cache: 'reload' }));
       if (r.ok) await c.put(e.request, r.clone());
       return r;
     }));

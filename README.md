@@ -38,4 +38,4 @@ A King James Version, edição de 1769, está em domínio público. O texto em p
 
 ### Interlinear
 
-Texto hebraico, aramaico e grego, transliteração, números de Strong e gramática vêm do [STEPBible-Data](https://stepbible.github.io/STEPBible-Data), de Tyndale House Cambridge e STEPBible.org, sob a licença Creative Commons Atribuição 4.0. Mudanças feitas aqui: formato dos arquivos, códigos gramaticais traduzidos para o português e remoção dos acentos de cantilação do hebraico. A tradução de cada palavra foi gerada por alinhamento estatístico com a Bíblia Livre e pode ter erros.
+Texto hebraico, aramaico e grego, transliteração, números de Strong e gramática vêm do [STEPBible-Data](https://stepbible.github.io/STEPBible-Data), de Tyndale House Cambridge e STEPBible.org, sob a licença Creative Commons Atribuição 4.0. Mudanças feitas aqui: formato dos arquivos, códigos gramaticais traduzidos para o português e remoção dos acentos de cantilação do hebraico, divisão silábica do grego calculada pelos acentos e correção de transliterações com letra faltando. A tradução de cada palavra foi gerada por alinhamento estatístico com a Bíblia Livre e pode ter erros.

@@ -2,7 +2,11 @@
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const OFF=!!window.OFFLINE; // versão que guarda tudo no aparelho e funciona sem internet
 const COLORS={yellow:'Amarelo',green:'Verde',blue:'Azul',pink:'Rosa',orange:'Laranja'};
-const CREDIT='Bíblia Livre (BLIVRE), Copyright © Diego Santos, Mario Sérgio e Marco Teles, fevereiro de 2018. Licença Creative Commons Atribuição 4.0. Texto original em sites.google.com/site/biblialivre.';
+// Traduções que vêm no app, um arquivo por livro
+const BUILTIN={
+  blivre:{name:'Bíblia Livre',short:'BLIVRE',dir:'biblia/',credit:'Bíblia Livre (BLIVRE), Copyright © Diego Santos, Mario Sérgio e Marco Teles, fevereiro de 2018. Licença Creative Commons Atribuição 4.0. Texto original em sites.google.com/site/biblialivre.'},
+  kjv:{name:'King James Version (inglês)',short:'KJV',dir:'kjv/',credit:'King James Version, edição de 1769, em domínio público.'}
+};
 const mem={get(k){try{return JSON.parse(localStorage.getItem('bc.'+k))}catch{return null}},set(k,v){try{localStorage.setItem('bc.'+k,JSON.stringify(v))}catch{}}};
 const uid=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8);
 const plural=(n,a,b)=>n.toLocaleString('pt-BR')+' '+(n===1?a:b);
@@ -49,7 +53,7 @@ function changed(list){
     if(p.has('trans'))$('#ver').textContent=transName();
     if(p.has('cites')||p.has('books'))index=buildIndex([...data.cites.values()].filter(d=>data.books.has(d.bk)));
     if(tab==='ler')paint();else if(tab==='inicio'){if(['hl','cites','books','trans'].some(x=>p.has(x)))show()}else if(p.has(tab==='marcas'?'hl':tab==='livros'?'books':'trans')||p.has(tab==='marcas'?'notes':'cites'))show();
-    if(p.has('trans')&&trans!=='blivre'&&data.trans.has(trans)&&!chapter.length)openChapter();
+    if(p.has('trans')&&!BUILTIN[trans]&&data.trans.has(trans)&&!chapter.length)openChapter();
     if(sel.size&&!$('#sheet').contains(document.activeElement?.matches?.('textarea')?document.activeElement:null))drawSheet();
   });
 }
@@ -76,18 +80,18 @@ let trans=mem.get('trans')||'blivre';
 async function bibleBook(id){
   const k=trans+'/'+id;
   if(!cache.has(k))cache.set(k,(async()=>{
-    if(trans!=='blivre'){
+    if(!BUILTIN[trans]){
       const d=await getDoc('bible',trans+'-'+id);
       if(!d)throw Error('sem texto');
       return JSON.parse(d.j);
     }
-    const r=await fetch('biblia/'+id.toLowerCase()+'.json');
+    const r=await fetch(BUILTIN[trans].dir+id.toLowerCase()+'.json');
     if(!r.ok)throw Error(r.status);
     return r.json();
   })());
   try{return await cache.get(k)}catch(e){cache.delete(k);throw e}
 }
-const transName=()=>trans==='blivre'?'BLIVRE':data.trans.get(trans)?.name||'';
+const transName=()=>BUILTIN[trans]?.short||data.trans.get(trans)?.name||'';
 const verseText=async([b,c,v])=>(await bibleBook(b))[c-1]?.[v-1]??'';
 
 // ---------- Leitura ----------
@@ -102,7 +106,7 @@ async function openChapter(goTo){
   if(tab==='ler')mark();
   $('#where').textContent=Canon.name(pos[0])+' '+pos[1];$('#ver').textContent=transName();
   try{
-    if(trans!=='blivre'&&mode==='wait')return;
+    if(!BUILTIN[trans]&&mode==='wait')return;
     const b=await bibleBook(pos[0]);
     if(no!==loadNo)return;
     chapter=b[pos[1]-1]||[];
@@ -415,16 +419,17 @@ let downloads=null;
 const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Conecte à internet, feche e abra de novo. Motivo: '+esc(window.OFFLINE.why||'desconhecido')+'.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p></div>`;
 addEventListener('offline-status',()=>{if(tab==='ajustes')drawSettings();if(OFF)homeNote()});
 const homeNote=()=>{if(OFF&&!window.OFFLINE.home)banner('Antes de marcar qualquer coisa, adicione o app à Tela de Início e abra pelo ícone. O que você marcar aqui no Safari pode não aparecer lá.')};
+const transList=()=>[...Object.entries(BUILTIN).map(([id,t])=>[id,t.name]),...[...data.trans].map(([id,t])=>[id,t.name])].map(([id,n])=>`<div class="opt"><button class="opt" data-a="trans" data-id="${esc(id)}" aria-pressed="${trans===id}"><span>${esc(n)}</span>${trans===id?'<b style="color:var(--key)">Em uso</b>':''}</button>${BUILTIN[id]?'':`<button class="btn bad" data-a="deltrans" data-id="${esc(id)}">Apagar</button>`}</div>`).join('');
 function drawSettings(){
   const size=mem.get('size')||20,lines=!!mem.get('lines');
   $('#v-ajustes').innerHTML=`<h2>Ajustes</h2>
   <div class="set"><h3>Texto</h3><div class="acts"><button class="btn" data-a="size" data-d="-1" aria-label="Diminuir texto">A−</button><button class="btn" data-a="size" data-d="1" aria-label="Aumentar texto">A+</button><span class="soft" style="align-self:center">${size} px</span></div><div class="seg"><button data-a="lines" data-l="" aria-pressed="${!lines}">Texto corrido</button><button data-a="lines" data-l="1" aria-pressed="${lines}">Um por linha</button></div></div>
   <div class="set"><h3>Aparência</h3><div class="seg">${[["dark","Escura"],["light","Clara"],["auto","Do aparelho"]].map(([k,n])=>`<button data-a="theme" data-t="${k}" aria-pressed="${(mem.get("theme")||"dark")===k}">${n}</button>`).join("")}</div></div>
-  <div class="set"><h3>Tradução</h3>${[['blivre','Bíblia Livre'],...[...data.trans].map(([id,t])=>[id,t.name])].map(([id,n])=>`<div class="opt"><button class="opt" data-a="trans" data-id="${esc(id)}" aria-pressed="${trans===id}"><span>${esc(n)}</span>${trans===id?'<b style="color:var(--key)">Em uso</b>':''}</button>${id==='blivre'?'':`<button class="btn bad" data-a="deltrans" data-id="${esc(id)}">Apagar</button>`}</div>`).join('')}<button class="btn" data-a="addbible">Importar outra tradução</button><p class="small soft">Aceita JSON com 66 livros ou Zefania XML. O arquivo fica só ${OFF?'neste aparelho':'na sua conta'}.</p></div>
+  <div class="set"><h3>Tradução</h3>${transList()}<button class="btn" data-a="addbible">Importar outra tradução</button><p class="small soft">Aceita JSON com 66 livros ou Zefania XML. O arquivo fica só ${OFF?'neste aparelho':'na sua conta'}.</p></div>
   ${OFF?offlineHTML():`<div class="set"><h3>Colocar na Tela de Início do iPhone</h3><ol><li>Abra o link deste app no Safari e entre na sua conta do Claude.</li><li>Toque em Compartilhar e depois em Adicionar à Tela de Início.</li><li>Deixe ligada a opção Abrir como App, se ela aparecer, e toque em Adicionar.</li></ol><claude-share></claude-share><p class="small soft">O app precisa de internet para abrir.</p></div>`}
   <div class="set"><h3>Cópia de segurança</h3><div class="acts"><button class="btn" data-a="backup" ${downloads?'':'hidden'}>Baixar cópia</button><button class="btn" data-a="restore">Restaurar cópia</button></div><p class="small soft">Inclui destaques, notas e livros. Restaurar acrescenta ao que já existe e atualiza os resumos dos livros, sem apagar nada.</p></div>
   <div class="set"><h3>O que as marcas significam</h3><p><span class="v d">Texto azul com balão</span> quer dizer que algum livro seu discute o versículo.</p><p><span class="v c">Balão cinza</span> quer dizer que o versículo só foi citado, ou que o livro ainda está sem resumos.</p><p><span class="v"><i class="n"></i>Um ponto</span> ao lado do número quer dizer que você tem uma nota ali.</p></div>
-  <div class="set"><p class="small soft">${esc(trans==='blivre'?CREDIT:'Tradução importada por você, para uso pessoal.')}</p></div>`;
+  <div class="set"><p class="small soft">${esc(BUILTIN[trans]?.credit||'Tradução importada por você, para uso pessoal.')}</p></div>`;
 }
 async function importBible(file){
   if(!canSave())return;
@@ -516,7 +521,9 @@ const ACT={
   size(e){mem.set('size',Math.min(32,Math.max(14,(mem.get('size')||20)+ +e.dataset.d)));look();drawSettings()},
   lines(e){mem.set('lines',!!e.dataset.l);look();drawSettings()},
   theme(e){mem.set('theme',e.dataset.t);look();drawSettings()},
-  trans:e=>useTrans(e.dataset.id),addbible(){$('#fbible').value='';$('#fbible').click()},
+  trans(e){if(dlg.open)dlg.close();useTrans(e.dataset.id)},
+  vers:()=>dialog(`<header><h3>Tradução</h3>${closeBtn}</header><div>${transList()}</div>`),
+  addbible(){$('#fbible').value='';$('#fbible').click()},
   deltrans(e){ask('Apagar esta tradução?','Você pode importar o arquivo de novo depois.',`data-a="deltrans2" data-id="${e.dataset.id}"`,'Apagar')},
   async deltrans2(e){const id=e.dataset.id;dlg.close();if(trans===id)useTrans('blivre');try{await put('trans',id,null);for(const k of Canon.ids)await put('bible',id+'-'+k,null)}catch{}},
   backup,restore(){$('#fback').value='';$('#fback').click()}
@@ -545,7 +552,7 @@ document.addEventListener('visibilitychange',()=>{if(!document.hidden&&tab==='in
 const start=s=>{
   const at=fromHash();pos=at||pos;look();setTab(s?.tab||(at?'ler':TABS.find(x=>'#'+x===location.hash)||'inicio'));openChapter();
   if(s?.draft)noteDialog(s.draft);
-  connect().then(()=>{if(trans!=='blivre'&&!chapter.length)openChapter()});
+  connect().then(()=>{if(!BUILTIN[trans]&&!chapter.length)openChapter()});
   window.claude?.use?.('downloads').then(d=>{downloads=d;if(tab==='ajustes')drawSettings()},()=>{});
 };
 const hot=window.claude?.hot;

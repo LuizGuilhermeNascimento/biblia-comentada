@@ -22,7 +22,7 @@ Os resumos dos livros são gerados em outro app e chegam aqui por Restaurar cóp
 | `nucleo.js` | Leitor de referências, numeração hebraica e importação de traduções |
 | `offline.js` | Armazenamento no aparelho e registro do service worker |
 | `sw.js` | Guarda os arquivos para uso sem internet |
-| `biblia/` | Texto da Bíblia Livre, um arquivo por livro |
+| `biblia/`, `kjv/` | Textos da Bíblia Livre e da King James Version, um arquivo por livro |
 | `gerar-sw.py` | Atualiza a lista de arquivos e a versão do `sw.js` |
 
 Depois de mudar qualquer arquivo, rode o comando abaixo. Sem isso, o iPhone continua com a versão antiga.
@@ -33,4 +33,4 @@ python3 gerar-sw.py
 
 ## Licenças de terceiros
 
-O texto bíblico é da Bíblia Livre (BLIVRE), Copyright © Diego Santos, Mario Sérgio e Marco Teles, fevereiro de 2018, sob a licença Creative Commons Atribuição 4.0. O leitor de PDF é o PDF.js, sob a licença Apache 2.0. As fontes Literata e Figtree usam a SIL Open Font License.
+A King James Version, edição de 1769, está em domínio público. O texto em português é da Bíblia Livre (BLIVRE), Copyright © Diego Santos, Mario Sérgio e Marco Teles, fevereiro de 2018, sob a licença Creative Commons Atribuição 4.0. O leitor de PDF é o PDF.js, sob a licença Apache 2.0. As fontes Literata e Figtree usam a SIL Open Font License.

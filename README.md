@@ -23,6 +23,7 @@ Os resumos dos livros são gerados em outro app e chegam aqui por Restaurar cóp
 | `offline.js` | Armazenamento no aparelho e registro do service worker |
 | `sw.js` | Guarda os arquivos para uso sem internet |
 | `biblia/`, `kjv/` | Textos da Bíblia Livre e da King James Version, um arquivo por livro |
+| `inter/` | Interlinear, com um arquivo por livro (`gen.json`), dicionário (`lex-*.json`) e ocorrências (`oc-*.json`) |
 | `gerar-sw.py` | Atualiza a lista de arquivos e a versão do `sw.js` |
 
 Depois de mudar qualquer arquivo, rode o comando abaixo. Sem isso, o iPhone continua com a versão antiga.
@@ -34,3 +35,7 @@ python3 gerar-sw.py
 ## Licenças de terceiros
 
 A King James Version, edição de 1769, está em domínio público. O texto em português é da Bíblia Livre (BLIVRE), Copyright © Diego Santos, Mario Sérgio e Marco Teles, fevereiro de 2018, sob a licença Creative Commons Atribuição 4.0. O leitor de PDF é o PDF.js, sob a licença Apache 2.0. As fontes Literata e Figtree usam a SIL Open Font License.
+
+### Interlinear
+
+Texto hebraico, aramaico e grego, transliteração, números de Strong e gramática vêm do [STEPBible-Data](https://stepbible.github.io/STEPBible-Data), de Tyndale House Cambridge e STEPBible.org, sob a licença Creative Commons Atribuição 4.0. Mudanças feitas aqui: formato dos arquivos, códigos gramaticais traduzidos para o português e remoção dos acentos de cantilação do hebraico. A tradução de cada palavra foi gerada por alinhamento estatístico com a Bíblia Livre e pode ter erros.

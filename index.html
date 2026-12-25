@@ -38,7 +38,8 @@ label.f{display:grid;gap:6px;font-weight:600;font-size:14px}
 #top{display:flex;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top,0px)) 12px 8px 20px;border-bottom:1px solid var(--line)}
 #top button{height:44px;font-weight:700;font-size:17px;white-space:nowrap}
 #where{overflow:hidden;text-overflow:ellipsis}#ver{overflow:hidden;text-overflow:ellipsis;max-width:40%}#ver::before{content:"";display:inline-block;width:1px;height:20px;background:var(--soft);margin-inline:4px 12px;vertical-align:-4px}
-#turns{margin-inline-start:auto;display:flex;flex:none;background:var(--card);border-radius:22px}#turns button{width:46px}
+#top #inter{margin-inline-start:auto;flex:none;width:46px;border-radius:22px;background:var(--card);font-size:18px}#top #inter[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#turns{display:flex;flex:none;background:var(--card);border-radius:22px}#turns button{width:46px}
 #top svg{width:22px;height:22px}#tabs svg{width:25px;height:25px}#top svg,#tabs svg,.go svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;display:block;margin:auto}
 main{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
 #app:has(#top[hidden]) main{padding-top:env(safe-area-inset-top,0px)}
@@ -50,6 +51,7 @@ main{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-ove
 <div id="app">
 <header id="top">
   <button id="where" data-a="pick" aria-label="Escolher livro e capítulo">Bíblia</button><button id="ver" data-a="vers" aria-label="Trocar tradução">BLIVRE</button>
+  <button id="inter" data-a="inter" aria-label="Modo interlinear, com hebraico e grego" aria-pressed="false">אα</button>
   <div id="turns"><button data-a="prev" aria-label="Capítulo anterior"><svg viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg></button><button data-a="next" aria-label="Próximo capítulo"><svg viewBox="0 0 24 24"><path d="M9.5 5.5L16 12l-6.5 6.5"/></svg></button></div>
 </header>
 <main id="main">
@@ -77,6 +79,14 @@ main{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-ove
 .v.sel:is(.yellow,.green,.blue,.pink,.orange){text-decoration:underline dotted 2px;text-underline-offset:.24em}
 .v .n{display:inline-block;width:.42em;height:.42em;border-radius:50%;background:var(--ink);margin-inline-end:.35em;vertical-align:.35em}
 #text.lines .v{display:block;margin-bottom:.4em}#text.lines .v:first-of-type{min-height:3.6em}
+.iv{padding:18px 0 20px;border-bottom:1px solid var(--line)}.iv:first-child{padding-top:0}.iv p{font-size:.85em;line-height:1.7}
+#text.inter.lines .v{display:inline}
+.iw{display:flex;flex-wrap:wrap;gap:14px 6px;margin:14px -5px 0;font-family:Figtree,system-ui,sans-serif}
+.w{display:flex;flex-direction:column;align-items:center;justify-content:end;padding:4px 5px;border-radius:12px;line-height:1.3;max-width:100%}.w:active{background:var(--raise)}
+.w b,.orig{font-weight:400;font-family:"SBL Hebrew","Ezra SIL","Noto Serif Hebrew","New Peninim MT","Arial Hebrew","Gentium Plus",Literata,"Times New Roman",serif}
+.w b{font-size:1.42em;line-height:1.5}[lang=el] .w b,.iw[lang=el] b{font-size:1.16em}
+.w i{font-style:normal;font-size:13px;color:var(--soft)}.w small{font-size:12px;color:var(--key)}.w span{font-size:15px;font-weight:600}.w.x b{color:var(--soft)}
+dialog h3.orig{font-size:38px;line-height:1.35}.orig.sm{font-size:26px}.big{font-size:22px;font-weight:700}.uses{display:flex;flex-wrap:wrap;gap:8px;margin-top:8px}.uses span{background:var(--raise);border-radius:16px;padding:6px 12px}.uses b{color:var(--soft);font-size:14px}
 #chap{display:flex;justify-content:space-between;align-items:center;gap:12px;width:100%;text-align:start;background:var(--card);border-radius:18px;padding:14px 18px;font-weight:600;margin-bottom:22px;min-height:44px}#chap span+span{color:var(--key)}
 .turn{display:flex;justify-content:space-between;gap:12px;margin-top:34px;clear:both}
 </style>

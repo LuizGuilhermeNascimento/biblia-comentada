@@ -91,11 +91,15 @@ async function bibleBook(id){
   })());
   try{return await cache.get(k)}catch(e){cache.delete(k);throw e}
 }
+// Interlinear: hebraico, aramaico e grego, um arquivo por livro
+const LEXV='1e29cd08',LEX=['g0','g1','g2','g20','g3','g4','g5','g6','g7','g9','h0','h1','h2','h3','h4','h5','h6','h7','h8','h9'],files=new Map();
+const getInter=n=>{if(!files.has(n))files.set(n,fetch('inter/'+n+'.json').then(r=>{if(!r.ok)throw Error(r.status);return r.json()}).catch(e=>{files.delete(n);throw e}));return files.get(n)};
+const lexOf=k=>k[0].toLowerCase()+Math.floor(parseInt(k.slice(1))/1000);
 const transName=()=>BUILTIN[trans]?.short||data.trans.get(trans)?.name||'';
 const verseText=async([b,c,v])=>(await bibleBook(b))[c-1]?.[v-1]??'';
 
 // ---------- Leitura ----------
-let tab='inicio',pos=mem.get('pos'),sel=new Set(),chapter=[],loadNo=0;
+let inter=!!mem.get('inter'),book=null,tab='inicio',pos=mem.get('pos'),sel=new Set(),chapter=[],loadNo=0;
 if(!Array.isArray(pos)||!COUNTS[pos[0]]?.[pos[1]-1])pos=['GEN',1];
 const slug=()=>pos[0].toLowerCase()+'-'+pos[1];
 const fromHash=()=>{const m=location.hash.match(/^#([1-3a-z]{3})-(\d+)$/i),b=m?.[1].toUpperCase();return m&&COUNTS[b]?.[m[2]-1]?[b,+m[2]]:null};
@@ -107,18 +111,52 @@ async function openChapter(goTo){
   $('#where').textContent=Canon.name(pos[0])+' '+pos[1];$('#ver').textContent=transName();
   try{
     if(!BUILTIN[trans]&&mode==='wait')return;
-    const b=await bibleBook(pos[0]);
+    const[b,x]=await Promise.all([bibleBook(pos[0]),inter?getInter(pos[0].toLowerCase()):null]);
     if(no!==loadNo)return;
-    chapter=b[pos[1]-1]||[];
+    chapter=b[pos[1]-1]||[];book=x;
   }catch{
     if(no!==loadNo)return;
-    chapter=[];$('#text').innerHTML='<p>Não consegui abrir este livro. Confira a conexão.</p><button class="btn main" data-a="retry">Tentar de novo</button>';return;
+    chapter=[];$('#text').innerHTML='<p>Não consegui abrir este livro. Confira a conexão.</p><div class="acts" style="margin-top:16px"><button class="btn main" data-a="retry">Tentar de novo</button>'+(inter?'<button class="btn" data-a="inter">Sair do interlinear</button>':'')+'</div>';return;
   }
-  $('#text').innerHTML='<span class="num" aria-hidden="true">'+pos[1]+'</span>'+chapter.map((t,i)=>t?`<span class="v" role="button" tabindex="0" data-v="${i+1}"><sup>${i+1}</sup>${esc(t)}</span> `:'').join('');
+  $('#text').innerHTML=inter?interHTML():'<span class="num" aria-hidden="true">'+pos[1]+'</span>'+chapter.map((t,i)=>t?`<span class="v" role="button" tabindex="0" data-v="${i+1}"><sup>${i+1}</sup>${esc(t)}</span> `:'').join('');
   paint();
   $('#main').scrollTop=0;
   if(goTo){const e=$(`#text [data-v="${goTo}"]`);e?.scrollIntoView({block:'center'});if(e){sel.add(goTo);paint();drawSheet()}}
 }
+function interHTML(){
+  const heb=Canon.order[pos[0]]<39,ch=book.v[pos[1]-1]||[],tr=mem.get('translit')!==false,st=!!mem.get('strong');
+  return Array.from({length:Math.max(ch.length,chapter.length)},(_,i)=>{
+    const w=ch[i]||[];let h='';
+    for(let k=0;k<w.length;k+=2){const f=book.f[w[k]];h+=`<button class="w${f[4]?' x':''}" data-a="word" data-f="${w[k]}" data-g="${w[k+1]}">${st&&f[2]?`<small>${f[2]}</small>`:''}${tr?`<i dir="ltr">${esc(f[1])}</i>`:''}<b>${esc(f[0])}</b><span dir="ltr">${esc(book.g[w[k+1]])}</span></button>`}
+    return`<section class="iv"><p><span class="v" role="button" tabindex="0" data-v="${i+1}"><sup>${i+1}</sup>${esc(chapter[i]||'')}</span></p>${h?`<div class="iw" lang="${heb?'he':'el'}" dir="${heb?'rtl':'ltr'}">${h}</div>`:''}</section>`;
+  }).join('');
+}
+// Painel da palavra: sentido aqui, gramática, traduções e onde mais aparece
+let wordNo=0;
+async function wordDialog(e){
+  const f=book.f[e.dataset.f],g=book.g[e.dataset.g],k=f[2],heb=k[0]==='H',no=++wordNo;
+  const draw=(x,err)=>dialog(`<header><h3 class="orig" lang="${heb?'he':'el'}">${esc(f[0])}</h3>${closeBtn}</header>
+  <p class="soft">${esc(f[1])}${k?`, Strong ${k}`:''}</p>
+  <div><p class="soft small">Neste versículo</p><p class="big">${g==='–'?'Sem tradução própria em português':esc(g)}</p><p>${esc(book.m[f[3]])}</p>${f[4]?`<p class="small soft">${f[4]===2?'Só está no Texto Recebido, não nas edições críticas atuais.':'Reconstruída a partir da antiga tradução grega.'}</p>`:''}</div>
+  ${x?`<div><p class="soft small">Forma de dicionário</p><p><span class="orig sm" lang="${heb?'he':'el'}">${esc(x[0])}</span> ${esc(x[1])}</p><p class="soft small">Sentido em inglês, no léxico do STEPBible: ${esc(x[4])}</p></div>
+  ${x[3].length?`<div><p class="soft small">Como a Bíblia Livre traduz</p><div class="uses">${x[3].map((t,i)=>i%2?'':`<span>${esc(t)} <b>${x[3][i+1].toLocaleString('pt-BR')}</b></span>`).join('')}</div></div>`:''}
+  <button class="btn main" data-a="occ" data-k="${k}">${x[2]===1?'Só aparece aqui':`Ver onde mais aparece (${x[2].toLocaleString('pt-BR')} vezes)`}</button>`:k?`<p class="soft">${err?'Não consegui carregar o dicionário. Confira a conexão.':'Carregando o dicionário…'}</p>`:''}`);
+  draw();
+  if(!k)return;
+  let x,err;try{x=(await getInter('lex-'+lexOf(k)))[k]}catch{err=1}
+  if(no===wordNo&&dlg.open){draw(x,err);if(x?.[2]===1)dlg.querySelector('[data-a=occ]').remove()}
+}
+async function occDialog(k,n=30){
+  const no=++wordNo;let x,o;
+  if(n===30)dialog(`<header><h3>Strong ${k}</h3>${closeBtn}</header><p class="soft">Procurando…</p>`);
+  try{x=(await getInter('lex-'+lexOf(k)))[k];o=(await getInter('oc-'+lexOf(k)))[k]}catch{dialog(`<header><h3>Strong ${k}</h3>${closeBtn}</header><p>Não consegui carregar a lista. Confira a conexão.</p>`);return}
+  const all=Object.entries(o[1]).flatMap(([b,l])=>l.map(r=>[b,Math.floor(r/1000),r%1000])),top=dlg.scrollTop;
+  const t=await Promise.all(all.slice(0,n).map(r=>verseText(r).catch(()=>'')));
+  if(no!==wordNo||!dlg.open)return;
+  dialog(`<header><h3><span class="orig sm" lang="${k[0]==='H'?'he':'el'}">${esc(x[0])}</span> ${esc(x[1])}</h3>${closeBtn}</header><p class="soft">Está em ${plural(o[0],'versículo','versículos')}.${o[0]>all.length?` A lista traz os ${all.length} primeiros.`:''}</p><div>${all.slice(0,n).map((r,i)=>`<button class="row" data-a="goto" data-r="${r.join('.')}"><span class="small soft">${esc(refLabel(r))}</span><p>${esc(t[i])}</p></button>`).join('')}</div>${n<all.length?`<button class="btn" data-a="occ" data-k="${k}" data-n="${n+40}">Mostrar mais</button>`:''}`);
+  if(n>30)dlg.scrollTop=top;
+}
+const interBtn=()=>{const b=$('#inter');b.setAttribute('aria-pressed',inter);$('#text').classList.toggle('inter',inter)};
 const hlDoc=()=>data.hl.get(pos[0]+'-'+pos[1])?.v||{};
 function paint(){
   const h=hlDoc(),noted=new Set();
@@ -424,12 +462,22 @@ function drawSettings(){
   const size=mem.get('size')||20,lines=!!mem.get('lines');
   $('#v-ajustes').innerHTML=`<h2>Ajustes</h2>
   <div class="set"><h3>Texto</h3><div class="acts"><button class="btn" data-a="size" data-d="-1" aria-label="Diminuir texto">A−</button><button class="btn" data-a="size" data-d="1" aria-label="Aumentar texto">A+</button><span class="soft" style="align-self:center">${size} px</span></div><div class="seg"><button data-a="lines" data-l="" aria-pressed="${!lines}">Texto corrido</button><button data-a="lines" data-l="1" aria-pressed="${lines}">Um por linha</button></div></div>
+  <div class="set"><h3>Interlinear</h3><p>O botão <b>אα</b>, no topo da leitura, mostra o hebraico e o grego com a tradução de cada palavra. Toque em uma palavra para ver a gramática e onde mais ela aparece.</p>${[['translit','Transliteração',mem.get('translit')!==false],['strong','Número de Strong',!!mem.get('strong')]].map(([k,n,on])=>`<button class="opt" data-a="iopt" data-k="${k}" data-v="${on?0:1}" aria-pressed="${on}"><span>${n}</span><b style="color:var(--${on?'key':'soft'})">${on?'Mostrando':'Oculto'}</b></button>`).join('')}${OFF?`<p id="istat" class="soft" role="status">${mem.get('interSaved')===LEXV?'O interlinear está guardado neste aparelho.':'Cada livro que você abrir no interlinear fica guardado. Para ter todos sem internet, baixe agora (cerca de 6 MB).'}</p><button class="btn" data-a="idown">${mem.get('interSaved')===LEXV?'Baixar de novo':'Baixar o interlinear'}</button>`:''}<p class="small soft">O português de cada palavra foi alinhado por computador com a Bíblia Livre e pode ter erros. Texto original, transliteração, Strong e gramática: STEPBible.org, Tyndale House Cambridge (stepbible.github.io/STEPBible-Data), licença CC BY 4.0, com códigos traduzidos e texto sem os acentos de cantilação.</p></div>
   <div class="set"><h3>Aparência</h3><div class="seg">${[["dark","Escura"],["light","Clara"],["auto","Do aparelho"]].map(([k,n])=>`<button data-a="theme" data-t="${k}" aria-pressed="${(mem.get("theme")||"dark")===k}">${n}</button>`).join("")}</div></div>
   <div class="set"><h3>Tradução</h3>${transList()}<button class="btn" data-a="addbible">Importar outra tradução</button><p class="small soft">Aceita JSON com 66 livros ou Zefania XML. O arquivo fica só ${OFF?'neste aparelho':'na sua conta'}.</p></div>
   ${OFF?offlineHTML():`<div class="set"><h3>Colocar na Tela de Início do iPhone</h3><ol><li>Abra o link deste app no Safari e entre na sua conta do Claude.</li><li>Toque em Compartilhar e depois em Adicionar à Tela de Início.</li><li>Deixe ligada a opção Abrir como App, se ela aparecer, e toque em Adicionar.</li></ol><claude-share></claude-share><p class="small soft">O app precisa de internet para abrir.</p></div>`}
   <div class="set"><h3>Cópia de segurança</h3><div class="acts"><button class="btn" data-a="backup" ${downloads?'':'hidden'}>Baixar cópia</button><button class="btn" data-a="restore">Restaurar cópia</button></div><p class="small soft">Inclui destaques, notas e livros. Restaurar acrescenta ao que já existe e atualiza os resumos dos livros, sem apagar nada.</p></div>
   <div class="set"><h3>O que as marcas significam</h3><p><span class="v d">Texto azul com balão</span> quer dizer que algum livro seu discute o versículo.</p><p><span class="v c">Balão cinza</span> quer dizer que o versículo só foi citado, ou que o livro ainda está sem resumos.</p><p><span class="v"><i class="n"></i>Um ponto</span> ao lado do número quer dizer que você tem uma nota ali.</p></div>
   <div class="set"><p class="small soft">${esc(BUILTIN[trans]?.credit||'Tradução importada por você, para uso pessoal.')}</p></div>`;
+}
+async function saveInter(btn){
+  btn.disabled=true;const t=[...Canon.ids.map(i=>i.toLowerCase()),...LEX.flatMap(x=>['lex-'+x,'oc-'+x])];let n=0;
+  const say=m=>{const e=$('#istat');if(e)e.textContent=m};
+  try{
+    const next=async()=>{while(t.length){const f=t.shift(),r=await fetch('inter/'+f+'.json');if(!r.ok)throw 0;await r.arrayBuffer();say(`Baixando… ${Math.round(++n/(66+LEX.length*2)*100)}%. Mantenha esta tela aberta.`)}};
+    await Promise.all([next(),next(),next()]);
+    mem.set('interSaved',LEXV);if(tab==='ajustes')drawSettings();toast('Interlinear guardado no aparelho');
+  }catch{t.length=0;say('O download parou. Confira a conexão e tente de novo. O que já baixou está guardado.');btn.disabled=false}
 }
 async function importBible(file){
   if(!canSave())return;
@@ -481,11 +529,15 @@ function setTab(t){
   for(const b of document.querySelectorAll('#tabs button'))b.dataset.tab===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
   $('#top').hidden=t!=='ler';$('#main').scrollTop=0;t==='ler'?paint():show();mark();
 }
-const look=()=>{const m=mem.get('theme')||'dark';document.documentElement.style.colorScheme=m==='auto'?'light dark':m;const c=$('meta[name=theme-color]');if(c)c.content=getComputedStyle(document.body).backgroundColor;const t=$('#text');t.style.setProperty('--fs',(mem.get('size')||20)+'px');t.classList.toggle('lines',!!mem.get('lines'))};
+const look=()=>{const m=mem.get('theme')||'dark';document.documentElement.style.colorScheme=m==='auto'?'light dark':m;const c=$('meta[name=theme-color]');if(c)c.content=getComputedStyle(document.body).backgroundColor;const t=$('#text');t.style.setProperty('--fs',(mem.get('size')||20)+'px');t.classList.toggle('lines',!!mem.get('lines'));interBtn()};
 const toRef=s=>{const[b,c,v]=s.split('.');return[b,+c,+v]};
 const ACT={
   resume:()=>setTab('ler'),sug:e=>suggestDialog(e.dataset.b),
   async dcopy(){const v=dailyVerse(new Date());try{await navigator.clipboard.writeText($('#dtext').textContent+'\n'+versesLabel(v.b,v.c,v.v)+' ('+transName()+')');toast('Copiado')}catch{toast('O navegador não deixou copiar.')}},
+  inter(){inter=!inter;mem.set('inter',inter);interBtn();openChapter()},
+  word:e=>wordDialog(e),occ:e=>occDialog(e.dataset.k,+e.dataset.n||30),
+  iopt(e){mem.set(e.dataset.k,e.dataset.v==='1');drawSettings();openChapter()},
+  idown:e=>saveInter(e),
   prev:()=>step(-1),next:()=>step(1),pick:pickDialog,retry:()=>openChapter(),
   chap(){sel.clear();sheetChapter=true;paint();drawSheet()},
   tall(){$('#sheet').classList.toggle('tall');drawSheet()},

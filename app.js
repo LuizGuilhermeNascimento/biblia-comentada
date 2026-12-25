@@ -126,15 +126,17 @@ async function openChapter(goTo){
   if(goTo){const e=$(`#text [data-v="${goTo}"]`);e?.scrollIntoView({block:'center'});if(e){sel.add(goTo);paint();drawSheet()}}
 }
 function interHTML(){
-  const heb=Canon.order[pos[0]]<39,ch=book.v[pos[1]-1]||[],tr=mem.get('translit')!==false,sy=mem.get('silabas')!==false,st=!!mem.get('strong');
-  return Array.from({length:Math.max(ch.length,chapter.length)},(_,i)=>{
+  const heb=Canon.order[pos[0]]<39,ch=book.v[pos[1]-1]||[],st=!!mem.get('strong');
+  return pronSeg('line2')+Array.from({length:Math.max(ch.length,chapter.length)},(_,i)=>{
     const w=ch[i]||[];let h='';
-    for(let k=0;k<w.length;k+=2){const f=book.f[w[k]];h+=`<button class="w${f[5]?' x':''}" data-a="word" data-f="${w[k]}" data-g="${w[k+1]}">${st&&f[2]?`<small>${f[2]}</small>`:''}${tr?`<i dir="ltr">${esc(f[1])}</i>`:''}${sy?`<em dir="ltr">${sylHTML(f)}</em>`:''}<b>${esc(f[0])}</b><span dir="ltr">${esc(book.g[w[k+1]])}</span></button>`}
+    for(let k=0;k<w.length;k+=2){const f=book.f[w[k]];h+=`<button class="w${f[5]?' x':''}" data-a="word" data-f="${w[k]}" data-g="${w[k+1]}">${st&&f[2]?`<small>${f[2]}</small>`:''}${pron()==='off'?'':`<i dir="ltr">${esc(latin(f))}</i>`}<b>${esc(f[0])}</b><span dir="ltr">${esc(book.g[w[k+1]])}</span></button>`}
     return`<section class="iv"><p><span class="v" role="button" tabindex="0" data-v="${i+1}"><sup>${i+1}</sup>${esc(chapter[i]||'')}</span></p>${h?`<div class="iw" lang="${heb?'he':'el'}" dir="${heb?'rtl':'ltr'}">${h}</div>`:''}</section>`;
   }).join('');
 }
-// Sílabas com a tônica em maiúsculas; palavra de uma sílaba fica sem linha
-const sylHTML=f=>typeof f[4]==='string'?esc(f[4]).replace(/[^-]*\p{Lu}[^-]*/u,'<strong>$&</strong>'):'';
+// Escrita em letras latinas: uma forma por vez, corrida (mosheh) ou em sílabas (mo-SHEH)
+const pron=()=>mem.get('pron')||(mem.get('translit')===false?'off':'sil');
+const latin=f=>pron()!=='txt'&&typeof f[4]==='string'&&f[4]||f[1];
+const pronSeg=(c,off)=>`<div class="seg ${c}" role="group" aria-label="Escrita em letras latinas">${[['txt','mosheh'],['sil','mo-SHEH'],...(off?[['off','Ocultar']]:[])].map(([k,n])=>`<button data-a="pron" data-k="${k}" aria-pressed="${pron()===k}">${n}</button>`).join('')}</div>`;
 // Só os sons desta palavra que não se leem como em português
 const HS=[[/ch|kh/,'ch e kh: como rr em carro'],[/sh/,'sh: como x em xícara'],[/tz/,'tz: como ts em tsunami'],[/(^|[^cks])h(?=[aeiou])/,'h: soprado, como em hello'],[/g(?=[ei])/,'g: sempre como em gato'],[/[aeiou]s(?=[aeiou])/,'s: como ss em passo'],[/.'./,'\u2019: uma breve pausa entre as vogais']];
 const GS=[[/th/,'th: como em think, do inglês'],[/ch/,'ch: k soprado, perto do rr de carro'],[/ph/,'ph: como f'],[/(^|[^tcpr])h/,'h: soprado, como em hello'],[/ē/,'ē: e longo e aberto, como em pé'],[/ō/,'ō: o longo e aberto, como em pó'],[/ou/,'ou: como u em uva'],[/(^|[^aeoēō])u(?!i)/,'u: entre u e i, como o u francês'],[/g(?=[eiēu])/,'g: sempre como em gato'],[/z/,'z: como dz'],[/x/,'x: como ks em táxi'],[/[aeiouēō]s(?=[aeiouēō])/,'s: como ss em passo']];
@@ -144,8 +146,8 @@ let wordNo=0;
 async function wordDialog(e){
   const f=book.f[e.dataset.f],g=book.g[e.dataset.g],k=f[2],heb=k[0]==='H',no=++wordNo;
   const draw=(x,err)=>dialog(`<header><h3 class="orig" lang="${heb?'he':'el'}">${esc(f[0])}</h3>${closeBtn}</header>
-  <p class="soft">${esc(f[1])}${k?`, Strong ${k}`:''}</p>
-  <div><p class="soft small">Como se pronuncia</p><p class="big say">${sylHTML(f)||esc(f[1])}</p>${sounds(f[1],heb)}</div>
+  ${k?`<p class="soft">Strong ${k}</p>`:''}
+  <div><p class="soft small">Como se pronuncia</p><p class="big say">${esc(latin(f))}</p>${sounds(f[1],heb)}</div>
   <div><p class="soft small">Neste versículo</p><p class="big">${g==='–'?'Sem tradução própria em português':esc(g)}</p><p>${esc(book.m[f[3]])}</p>${f[5]?`<p class="small soft">${f[5]===2?'Só está no Texto Recebido, não nas edições críticas atuais.':'Reconstruída a partir da antiga tradução grega.'}</p>`:''}</div>
   ${x?`<div><p class="soft small">Forma de dicionário</p><p><span class="orig sm" lang="${heb?'he':'el'}">${esc(x[0])}</span> ${esc(x[1])}</p><p class="soft small">Sentido em inglês, no léxico do STEPBible: ${esc(x[4])}</p></div>
   ${x[3].length?`<div><p class="soft small">Como a Bíblia Livre traduz</p><div class="uses">${x[3].map((t,i)=>i%2?'':`<span>${esc(t)} <b>${x[3][i+1].toLocaleString('pt-BR')}</b></span>`).join('')}</div></div>`:''}
@@ -471,7 +473,7 @@ function drawSettings(){
   const size=mem.get('size')||20,lines=!!mem.get('lines');
   $('#v-ajustes').innerHTML=`<h2>Ajustes</h2>
   <div class="set"><h3>Texto</h3><div class="acts"><button class="btn" data-a="size" data-d="-1" aria-label="Diminuir texto">A−</button><button class="btn" data-a="size" data-d="1" aria-label="Aumentar texto">A+</button><span class="soft" style="align-self:center">${size} px</span></div><div class="seg"><button data-a="lines" data-l="" aria-pressed="${!lines}">Texto corrido</button><button data-a="lines" data-l="1" aria-pressed="${lines}">Um por linha</button></div></div>
-  <div class="set"><h3>Interlinear</h3><p>O botão <b>אα</b>, no topo da leitura, mostra o hebraico e o grego com a tradução de cada palavra. Toque em uma palavra para ver a gramática e onde mais ela aparece.</p>${[['translit','Transliteração',mem.get('translit')!==false],['silabas','Sílabas e tônica',mem.get('silabas')!==false],['strong','Número de Strong',!!mem.get('strong')]].map(([k,n,on])=>`<button class="opt" data-a="iopt" data-k="${k}" data-v="${on?0:1}" aria-pressed="${on}"><span>${n}</span><b style="color:var(--${on?'key':'soft'})">${on?'Mostrando':'Oculto'}</b></button>`).join('')}${OFF?`<p id="istat" class="soft" role="status">${mem.get('interSaved')===LEXV+'b'?'O interlinear está guardado neste aparelho.':'Cada livro que você abrir no interlinear fica guardado. Para ter todos sem internet, baixe agora (cerca de 7 MB).'}</p><button class="btn" data-a="idown">${mem.get('interSaved')===LEXV+'b'?'Baixar de novo':'Baixar o interlinear'}</button>`:''}<p class="small soft">A sílaba em maiúsculas é a tônica. O hebraico segue a pronúncia moderna, e o grego, a acadêmica (erasmiana).</p><p class="small soft">O português de cada palavra foi alinhado por computador com a Bíblia Livre e pode ter erros. Texto original, transliteração, Strong e gramática: STEPBible.org, Tyndale House Cambridge (stepbible.github.io/STEPBible-Data), licença CC BY 4.0, com códigos traduzidos e texto sem os acentos de cantilação. A divisão silábica do grego foi calculada para este app.</p></div>
+  <div class="set"><h3>Interlinear</h3><p>O botão <b>אα</b>, no topo da leitura, mostra o hebraico e o grego com a tradução de cada palavra. Toque em uma palavra para ver a gramática e onde mais ela aparece.</p><p><b>Escrita em letras latinas</b></p>${pronSeg('',1)}${[['strong','Número de Strong',!!mem.get('strong')]].map(([k,n,on])=>`<button class="opt" data-a="iopt" data-k="${k}" data-v="${on?0:1}" aria-pressed="${on}"><span>${n}</span><b style="color:var(--${on?'key':'soft'})">${on?'Mostrando':'Oculto'}</b></button>`).join('')}${OFF?`<p id="istat" class="soft" role="status">${mem.get('interSaved')===LEXV+'b'?'O interlinear está guardado neste aparelho.':'Cada livro que você abrir no interlinear fica guardado. Para ter todos sem internet, baixe agora (cerca de 7 MB).'}</p><button class="btn" data-a="idown">${mem.get('interSaved')===LEXV+'b'?'Baixar de novo':'Baixar o interlinear'}</button>`:''}<p class="small soft">Na forma em sílabas, a parte em maiúsculas é a tônica. O hebraico segue a pronúncia moderna, e o grego, a acadêmica (erasmiana).</p><p class="small soft">O português de cada palavra foi alinhado por computador com a Bíblia Livre e pode ter erros. Texto original, transliteração, Strong e gramática: STEPBible.org, Tyndale House Cambridge (stepbible.github.io/STEPBible-Data), licença CC BY 4.0, com códigos traduzidos e texto sem os acentos de cantilação. A divisão silábica do grego foi calculada para este app.</p></div>
   <div class="set"><h3>Aparência</h3><div class="seg">${[["dark","Escura"],["light","Clara"],["auto","Do aparelho"]].map(([k,n])=>`<button data-a="theme" data-t="${k}" aria-pressed="${(mem.get("theme")||"dark")===k}">${n}</button>`).join("")}</div></div>
   <div class="set"><h3>Tradução</h3>${transList()}<button class="btn" data-a="addbible">Importar outra tradução</button><p class="small soft">Aceita JSON com 66 livros ou Zefania XML. O arquivo fica só ${OFF?'neste aparelho':'na sua conta'}.</p></div>
   ${OFF?offlineHTML():`<div class="set"><h3>Colocar na Tela de Início do iPhone</h3><ol><li>Abra o link deste app no Safari e entre na sua conta do Claude.</li><li>Toque em Compartilhar e depois em Adicionar à Tela de Início.</li><li>Deixe ligada a opção Abrir como App, se ela aparecer, e toque em Adicionar.</li></ol><claude-share></claude-share><p class="small soft">O app precisa de internet para abrir.</p></div>`}
@@ -545,6 +547,7 @@ const ACT={
   async dcopy(){const v=dailyVerse(new Date());try{await navigator.clipboard.writeText($('#dtext').textContent+'\n'+versesLabel(v.b,v.c,v.v)+' ('+transName()+')');toast('Copiado')}catch{toast('O navegador não deixou copiar.')}},
   inter(){inter=!inter;mem.set('inter',inter);interBtn();openChapter()},
   word:e=>wordDialog(e),occ:e=>occDialog(e.dataset.k,+e.dataset.n||30),
+  pron(e){mem.set('pron',e.dataset.k);if(tab==='ajustes'){drawSettings();openChapter()}else if(inter&&book){$('#text').innerHTML=interHTML();paint()}},
   iopt(e){mem.set(e.dataset.k,e.dataset.v==='1');drawSettings();openChapter()},
   idown:e=>saveInter(e),
   prev:()=>step(-1),next:()=>step(1),pick:pickDialog,retry:()=>openChapter(),

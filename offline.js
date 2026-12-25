@@ -4,6 +4,7 @@
 const home=navigator.standalone===true||matchMedia('(display-mode: standalone)').matches;
 const state=window.OFFLINE={ready:false,error:false,home};
 const status=()=>dispatchEvent(new Event('offline-status'));
+const fail=why=>{state.error=true;state.why=why;status()};
 
 let opening;
 const open=()=>opening??=new Promise((ok,no)=>{
@@ -63,9 +64,10 @@ window.claude={use:async n=>caps[n]??null};
 navigator.storage?.persist?.().catch(()=>{});
 if('serviceWorker'in navigator){
   navigator.serviceWorker.register('sw.js').then(async r=>{
+    if(!r)throw Error('o navegador bloqueou o service worker');
     const w=r.installing;
-    w?.addEventListener('statechange',()=>{if(w.state==='redundant'&&!r.active){state.error=true;status()}});
+    w?.addEventListener('statechange',()=>{if(w.state==='redundant'&&!r.active)fail('algum arquivo não baixou')});
     await navigator.serviceWorker.ready;state.ready=true;state.error=false;status();
-  }).catch(()=>{state.error=true;status()});
-}else state.error=true;
+  }).catch(e=>fail(e?.message||String(e)));
+}else fail('o navegador não oferece service worker');
 }

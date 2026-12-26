@@ -38,7 +38,8 @@ label.f{display:grid;gap:6px;font-weight:600;font-size:14px}
 #top{display:flex;align-items:center;gap:8px;padding:calc(8px + env(safe-area-inset-top,0px)) 12px 8px 20px;border-bottom:1px solid var(--line)}
 #top button{height:44px;font-weight:700;font-size:17px;white-space:nowrap}
 #where{overflow:hidden;text-overflow:ellipsis}#ver{overflow:hidden;text-overflow:ellipsis;max-width:40%}#ver::before{content:"";display:inline-block;width:1px;height:20px;background:var(--soft);margin-inline:4px 12px;vertical-align:-4px}
-#top #inter{margin-inline-start:auto;flex:none;width:46px;border-radius:22px;background:var(--card);font-size:18px}#top #inter[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+#top #gloss{margin-inline-start:auto;flex:none;width:44px;border-radius:22px;background:var(--card);font-size:19px}
+#top #inter{flex:none;width:46px;border-radius:22px;background:var(--card);font-size:18px}#top #inter[aria-pressed=true]{background:var(--ink);color:var(--bg)}
 #turns{display:flex;flex:none;background:var(--card);border-radius:22px}#turns button{width:46px}
 #top svg{width:22px;height:22px}#tabs svg{width:25px;height:25px}#top svg,#tabs svg,.go svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;display:block;margin:auto}
 main{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
@@ -51,6 +52,7 @@ main{flex:1;min-height:0;overflow-y:auto;overscroll-behavior:contain;-webkit-ove
 <div id="app">
 <header id="top">
   <button id="where" data-a="pick" aria-label="Escolher livro e capítulo">Bíblia</button><button id="ver" data-a="vers" aria-label="Trocar tradução">BLIVRE</button>
+  <button id="gloss" data-a="gloss" aria-label="Glossário de hebraico">?</button>
   <button id="inter" data-a="inter" aria-label="Modo interlinear, com hebraico e grego" aria-pressed="false">אα</button>
   <div id="turns"><button data-a="prev" aria-label="Capítulo anterior"><svg viewBox="0 0 24 24"><path d="M14.5 5.5L8 12l6.5 6.5"/></svg></button><button data-a="next" aria-label="Próximo capítulo"><svg viewBox="0 0 24 24"><path d="M9.5 5.5L16 12l-6.5 6.5"/></svg></button></div>
 </header>
@@ -138,6 +140,11 @@ claude-share{--claude-height:44px;--claude-radius:22px;--claude-background:var(-
 .src h3{padding-bottom:10px}.mynote{background:var(--raise);border-radius:16px;padding:14px 16px;text-align:start;white-space:pre-wrap;width:100%}
 dialog{border:0;padding:0;background:var(--card);color:var(--ink);width:min(560px,100%);max-width:100%;max-height:92%;height:fit-content;margin:auto auto 0;border-radius:26px 26px 0 0}
 dialog::backdrop{background:#000a}dialog .in{padding:20px 20px calc(26px + env(safe-area-inset-bottom,0px));display:grid;gap:16px}dialog header{display:flex;justify-content:space-between;align-items:center;gap:12px}dialog header h3{font-size:22px}
+dialog.gloss{height:92%}dialog.gloss .in{gap:14px;align-content:start}.gloss h4{font-size:18px;margin-top:8px}.gloss .seg button{padding:0 8px;font-size:15px}
+.gt{width:100%;border-collapse:collapse;font-size:15px}.gt th{text-align:start;font-size:13px;color:var(--soft);font-weight:600;padding:0 6px 6px}.gt td{padding:10px 6px;border-top:1px solid var(--line);vertical-align:middle}.gt .orig{font-size:28px;line-height:1.5;white-space:nowrap}.gt td:first-child{text-align:center;width:1%;white-space:nowrap}.gt.ab td:nth-child(3),.gt.ab td:last-child{white-space:nowrap}.gloss p .orig{font-size:1.3em}
+.gloss h4,.gloss p{margin:0}.gloss h4{margin-top:8px}
+#top{gap:6px;padding-inline:14px 10px}#top #gloss,#top #inter{width:40px}#turns button{width:38px}#top #ver{font-size:15px}#ver::before{margin-inline:0 10px}
+@media(max-width:359px){#top{gap:4px;padding-inline:8px}#top #where{font-size:15px}#top #gloss,#top #inter{width:34px}#turns button{width:32px}#top #ver::before{display:none}}
 @media(min-width:700px){dialog{margin:auto;border-radius:26px}}
 @media(min-width:1000px){#sheet,#sheet.tall{inset:0 0 0 auto;width:400px;max-height:none;height:auto;border-radius:0;box-shadow:none}#sheet [data-a=tall]{display:none}.open #main,.open #top{margin-inline-end:400px}.open #tabs{visibility:visible;inset-inline-end:416px}}
 .grab{display:none;width:100%;height:26px;flex:none;position:relative}.grab::after{content:"";position:absolute;inset:10px 0 auto;margin:auto;width:40px;height:5px;border-radius:3px;background:var(--soft);opacity:.5}

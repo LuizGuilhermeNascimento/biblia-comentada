@@ -268,8 +268,80 @@ async function copyVerses(){
 
 // ---------- Janelas ----------
 const dlg=$('#dlg');let draft=null;
-const dialog=html=>{dlg.querySelector('.in').innerHTML=html;if(!dlg.open)dlg.showModal();dlg.scrollTop=0};
+const dialog=html=>{dlg.classList.remove('gloss');dlg.querySelector('.in').innerHTML=html;if(!dlg.open)dlg.showModal();dlg.scrollTop=0};
 const closeBtn='<button class="btn x" data-a="dclose">Fechar</button>';
+// ---------- Glossário de hebraico ----------
+const he=t=>`<span class="orig" lang="he" dir="rtl">${t}</span>`;
+const gTable=(head,rows,cls='')=>`<table class="gt ${cls}"><thead><tr>${head.map(h=>`<th>${h}</th>`).join('')}</tr></thead><tbody>${rows.map(r=>`<tr>${r.map(c=>`<td>${c}</td>`).join('')}</tr>`).join('')}</tbody></table>`;
+const ALEFBET=[
+ ['א','Álef','’','Sem som próprio, só sustenta a vogal.',1],
+ ['ב','Bet','b, v','“b” com ponto (בּ) e “v” sem ponto.',2],
+ ['ג','Guímel','g','Como em “gato”.',3],
+ ['ד','Dálet','d','Como em “dado”, sem virar “dj”.',4],
+ ['ה','He','h','“h” soprado do inglês “house”. Mudo no fim da palavra.',5],
+ ['ו','Vav','v, o, u','“v”. Também serve de vogal “o” (וֹ) e “u” (וּ).',6],
+ ['ז','Záyin','z','Como em “zebra”.',7],
+ ['ח','Chet','ch','Raspado na garganta, perto do “rr” carioca. Não é o “ch” de “chave”.',8],
+ ['ט','Tet','t','Como em “tatu”, sem virar “tch”.',9],
+ ['י','Yod','y, i','“i” de “iate”. Também serve de vogal.',10],
+ ['כ ך','Kaf','k, kh','“k” com ponto (כּ). Sem ponto, raspado como o chet.',20],
+ ['ל','Lámed','l','“l” de “lata”, também no fim da sílaba (não vira “u”).',30],
+ ['מ ם','Mem','m','No fim da sílaba, feche os lábios, sem anasalar.',40],
+ ['נ ן','Nun','n','No fim da sílaba, encoste a língua no céu da boca, sem anasalar.',50],
+ ['ס','Sámekh','s','Como em “sapo”.',60],
+ ['ע','Áyin','’','Gutural na origem. Hoje quase sempre soa como o álef.',70],
+ ['פ ף','Pe','p, f','“p” com ponto (פּ) e “f” sem ponto.',80],
+ ['צ ץ','Tsádi','tz','“ts” de “pizza”.',90],
+ ['ק','Qof','k','“k”. Antigamente soava mais ao fundo da boca.',100],
+ ['ר','Resh','r','Hoje na garganta, como no francês. Em leituras tradicionais, o “r” de “caro”.',200],
+ ['ש','Shin, Sin','sh, s','Ponto à direita (שׁ) soa como o “ch” de “chave”. À esquerda (שׂ), “s”.',300],
+ ['ת','Tav','t','Como em “tatu”.',400]];
+const GLOSS={
+ ab:['Alfabeto',()=>`<p class="small soft">22 letras, todas consoantes, lidas da direita para a esquerda. Quando aparecem duas formas, a segunda é a usada no fim da palavra.</p>`+
+  gTable(['Letra','Nome e som','Latim','Valor'],ALEFBET.map(([l,n,t,d,v])=>[he(l),`<b>${n}</b><br><span class="soft">${d}</span>`,t,v]),'ab')+
+  `<p class="small soft">“Latim” é a escrita usada no interlinear do app. Como número, 15 se escreve ${he('טו')} e 16 ${he('טז')}, para não formar parte do nome divino.</p><h4>Letras que se confundem</h4>`+
+  gTable(['Par','Diferença'],[
+   [he('ב כ'),'O bet tem um canto reto embaixo, à direita. O kaf é arredondado.'],
+   [he('ד ר'),'O dálet tem o canto com ponta. O resh é arredondado.'],
+   [he('ה ח ת'),'He tem a perna esquerda solta, chet é fechado em cima, tav tem um pé para fora.'],
+   [he('ו ז ן'),'Vav é uma haste, záyin tem a cabeça para os dois lados, nun final desce abaixo da linha.'],
+   [he('ם ס'),'Mem final é quadrado. Sámekh é redondo.'],
+   [he('ג נ'),'O guímel tem um pezinho solto. O nun tem base reta.']],'par')],
+ nq:['Niqqud',()=>`<p class="small soft">Pontos e traços que marcam as vogais. Os exemplos usam a letra mem (${he('מ')}).</p>`+
+  gTable(['Sinal','Nome','Som'],[
+   [he('מָ'),'Qamats','a (ma)'],[he('מַ'),'Patach','a (ma)'],
+   [he('מֵ'),'Tsere','ê (mê)'],[he('מֶ'),'Segol','é (mé)'],
+   [he('מִ'),'Chiriq','i (mi)'],[he('מִי'),'Chiriq com yod','i (mi)'],
+   [he('מֹ'),'Cholam','o (mo)'],[he('מוֹ'),'Cholam com vav','o (mo)'],
+   [he('מֻ'),'Qubuts','u (mu)'],[he('מוּ'),'Shuruq','u (mu)'],
+   [he('מְ'),'Sheva','“e” muito curto ou mudo']],'nq')+
+  `<p class="small soft">No hebraico falado em Israel hoje, tsere e segol soam quase iguais, assim como qamats e patach.</p><h4>Vogais muito breves (chataf)</h4><p class="small soft">Aparecem sobretudo sob as guturais, aqui o álef.</p>`+
+  gTable(['Sinal','Nome','Som'],[[he('אֲ'),'Chataf patach','a breve'],[he('אֱ'),'Chataf segol','e breve'],[he('אֳ'),'Chataf qamats','o breve']],'nq')+
+  `<h4>Pontos que não são vogais</h4>`+
+  gTable(['Sinal','Nome','O que faz'],[[he('בּ'),'Dagesh','Endurece ou dobra a consoante.'],[he('הּ'),'Mappiq','No he final, manda pronunciar o “h”.'],[he('שׁ'),'Ponto do shin','Soa “sh”.'],[he('שׂ'),'Ponto do sin','Soa “s”.']],'nq')],
+ le:['Leitura',()=>`<h4>Ordem</h4><p>Leia a consoante e depois a vogal dela. ${he('דָּ')} é “da”.</p>
+  <h4>Dagesh</h4><p><b>Leve.</b> Aparece em ${he('ב ג ד כ פ ת')} no começo da palavra ou depois de sílaba fechada. Hoje só muda o som de ${he('ב כ פ')} (b, k, p em vez de v, kh, f).</p><p><b>Forte.</b> Depois de uma vogal, dobra a consoante, como em ${he('הַשָּׁמַיִם')} (hashamayim, “os céus”). Guturais e resh não o recebem.</p>
+  <h4>Sheva</h4><p>Soa no começo da palavra, como em ${he('בְּרֵאשִׁית')} (bereshit), no segundo de dois sheva seguidos e sob dagesh forte. É mudo quando fecha uma sílaba e no fim da palavra. Há exceções.</p>
+  <h4>Qamats qatan</h4><p>Em sílaba fechada e sem acento, o qamats soa “o”: ${he('כָּל')} (kol, “todo”), ${he('חָכְמָה')} (chokhmah, “sabedoria”).</p>
+  <h4>Patach furtivo</h4><p>Sob ${he('ח ע הּ')} no fim da palavra, o “a” é lido antes da consoante: ${he('רוּחַ')} é “ruach”, não “rucha”.</p>
+  <h4>Letras que viram vogal</h4><p>${he('א ה ו י')} muitas vezes não soam como consoante, só acompanham a vogal.</p>
+  <h4>Acento</h4><p>A maioria das palavras é oxítona. No interlinear, o modo “mo-SHEH” mostra a sílaba tônica em maiúsculas.</p>
+  <h4>Nome divino</h4><p>${he('יהוה')} não é lido como está escrito. A leitura tradicional diz “Adonai” (Senhor), ou “Elohim” quando Adonai vem ao lado.</p>
+  <h4>Sinais do texto massorético</h4>`+
+  gTable(['Sinal','Nome','O que faz'],[[he('־'),'Maqaf','Une duas palavras.'],[he('׃'),'Sof pasuq','Fim do versículo.'],[he('מ֑'),'Atnach','Principal pausa no meio do versículo.'],[he('מֽ'),'Meteg','Acento secundário.'],[he('׀'),'Paseq','Pequena separação.']],'nq')],
+ gr:['Prefixos',()=>`<h4>Prefixos</h4><p class="small soft">Vêm grudados na palavra. A vogal pode mudar conforme a letra seguinte.</p>`+
+  gTable(['Prefixo','Latim','Sentido'],[[he('הַ'),'ha','o, a, os, as'],[he('וְ'),'ve','e'],[he('בְּ'),'be','em, com'],[he('לְ'),'le','para, a'],[he('כְּ'),'ke','como'],[he('מִ'),'mi','de, desde'],[he('שֶׁ'),'she','que']],'nq')+
+  `<p class="small soft">${he('וְ')} vira ${he('וּ')} (u) antes de ${he('ב מ פ')} ou de letra com sheva.</p><h4>Sufixos de posse</h4><p class="small soft">Exemplo com ${he('סוּס')} (sus, “cavalo”).</p>`+
+  gTable(['Forma','Latim','Sentido'],[[he('סוּסִי'),'susi','meu'],[he('סוּסְךָ'),'suskha','teu (de homem)'],[he('סוּסֵךְ'),'susekh','teu (de mulher)'],[he('סוּסוֹ'),'suso','dele'],[he('סוּסָהּ'),'susah','dela'],[he('סוּסֵנוּ'),'susenu','nosso'],[he('סוּסְכֶם'),'suskhem','vosso'],[he('סוּסָם'),'susam','deles']],'nq')+
+  `<h4>Gênero e número</h4>`+
+  gTable(['Forma','Latim','Sentido'],[[he('סוּסָה'),'susah','égua (feminino, sem mappiq)'],[he('סוּסִים'),'susim','cavalos (plural masculino)'],[he('סוּסוֹת'),'susot','éguas (plural feminino)'],[he('יָדַיִם'),'yadayim','duas mãos (dual)']],'nq')]};
+let glossTab='ab';
+function glossary(k){
+  glossTab=GLOSS[k]?k:glossTab;
+  dialog(`<header><h3>Hebraico</h3>${closeBtn}</header><div class="seg" role="group" aria-label="Seção do glossário">${Object.entries(GLOSS).map(([id,[n]])=>`<button data-a="gloss" data-k="${id}" aria-pressed="${glossTab===id}">${n}</button>`).join('')}</div>`+GLOSS[glossTab][1]());
+  dlg.classList.add('gloss');
+}
+
 // Arrastar para baixo fecha o painel; na alça do painel do versículo, arrastar para cima amplia
 function dismiss(el){
   if(el!==dlg){ACT.close();return true}
@@ -708,7 +780,7 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 let downloads=null;
 const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Conecte à internet, feche e abra de novo. Motivo: '+esc(window.OFFLINE.why||'desconhecido')+'.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p><p id="ustat" class="small soft" role="status">Versão ${VERSAO}.</p>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar agora</button>':'<button class="btn" data-a="fupd">Procurar atualização</button>'}</div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='26/12/2026, 4';
+const VERSAO='26/12/2026, 5';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}
@@ -808,7 +880,7 @@ const ACT={
   tall(){$('#sheet').classList.toggle('tall');drawSheet()},
   close(){sel.clear();sheetChapter=false;closeSheet();paint()},
   color:e=>setColor(e.dataset.c),copy:copyVerses,
-  hedit:highlightDialog,hcolor(e){if(!canSave())return;paintVerses(e.dataset.id,e.dataset.v.split(',').map(Number),e.dataset.c);dlg.close();if(!e.dataset.c)toast('Destaque removido')},
+  hedit:highlightDialog,gloss:e=>glossary(e.dataset.k),hcolor(e){if(!canSave())return;paintVerses(e.dataset.id,e.dataset.v.split(',').map(Number),e.dataset.c);dlg.close();if(!e.dataset.c)toast('Destaque removido')},
   note(e){
     if(!canSave())return;
     const id=e.dataset.id,n=id&&data.notes.get(id);

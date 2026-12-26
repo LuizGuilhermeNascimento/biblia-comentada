@@ -252,11 +252,14 @@ function drawSheet(){
   ${notes.map(([id,n])=>`<button class="mynote" data-a="note" data-id="${esc(id)}">${esc(n.t)}</button>`).join('')}
   ${cites.length?citeHTML(cites):`<p class="soft">${data.books.size?'Nenhum livro seu cita este texto.':'Adicione um livro na aba Livros para ver aqui o que ele diz sobre este texto.'}</p>`}`);
 }
+// Destaques: v guarda a cor de cada versículo; m, quando e em que tradução foi marcado
+function paintVerses(id,vs,c){
+  const d=data.hl.get(id),v={...d?.v},m={...d?.m},now=Date.now();
+  for(const x of vs)if(c){v[x]=c;m[x]=[now,trans]}else{delete v[x];delete m[x]}
+  put('hl',id,Object.keys(v).length?{v,m}:null);
+}
 function setColor(c){
-  if(!canSave())return;
-  const v={...hlDoc()};
-  for(const x of sel)c?v[x]=c:delete v[x];
-  put('hl',pos[0]+'-'+pos[1],Object.keys(v).length?{v}:null);
+  if(canSave())paintVerses(pos[0]+'-'+pos[1],sel,c);
 }
 async function copyVerses(){
   const vs=[...sel].sort((a,b)=>a-b),t=vs.map(v=>chapter[v-1]).join(' ')+'\n'+versesLabel(pos[0],pos[1],vs)+' ('+transName()+')';
@@ -358,28 +361,58 @@ function suggestDialog(b){
 }
 
 // ---------- Marcações ----------
-let kind='hl',filter='',noteBook='';
+let kind='hl',filter='',noteBook='',hlBook='';
 const ago=d=>{const m=(Date.now()-d)/6e4,day=m/1440;return m<1?'agora':m<60?Math.floor(m)+' min':day<1?Math.floor(m/60)+' h':day<7?Math.floor(day)+'d':day<30?Math.floor(day/7)+' sem':day<365?Math.floor(day/30)+(day<60?' mês':' meses'):Math.floor(day/365)+(day<730?' ano':' anos')};
-// Anotações em cartões: referência, versículo na tradução em que foi anotado e o texto
+// Cartões: referência, versículo na tradução em que foi marcado e, no destaque, a cor
+const trOf=t=>t&&(BUILTIN[t]||data.trans.has(t))?t:trans;
+const bookSelect=(books,cur)=>`<select id="mbook" aria-label="Livro"><option value="">Todos os livros</option>${books.map(b=>`<option value="${b}" ${b===cur?'selected':''}>${esc(Canon.name(b))}</option>`).join('')}</select>`;
+function card({b,c,v,d,tr},{key,color,extra='',edit}){
+  const ref=esc(versesLabel(b,c,v)),r=`${b}.${c}.${v[0]}`,short=BUILTIN[tr]?.short||data.trans.get(tr)?.name||'';
+  return`<article class="ncard"><header><button class="nref" data-a="goto" data-r="${r}">${ref}</button>${d?`<time class="small soft">${ago(d)}</time>`:''}</header><button class="nquote" data-a="goto" data-r="${r}"${color?` style="border-color:var(--${color})"`:''}><span data-q="${r}|${v.join(',')}" data-tr="${esc(tr)}" data-color="${color||''}"></span><b>${ref} ${esc(short)}</b></button>${extra}<button class="nmore" ${edit} aria-label="Editar ou apagar ${key}">•••</button></article>`;
+}
+function fillCards(el){
+  for(const e of el.querySelectorAll('[data-q]')){
+    const[r,list]=e.dataset.q.split('|'),[bk,c]=toRef(r),vs=list.split(',').map(Number),color=e.dataset.color;
+    Promise.all(vs.map(v=>verseText([bk,c,v],e.dataset.tr))).then(t=>{const h=t.map((x,i)=>`<sup>${vs[i]}</sup>${esc(x)}`).join(' ');e.innerHTML=color?`<span class="mark" style="background:var(--${color})">${h}</span>`:h},()=>e.textContent='Não consegui carregar o texto.');
+  }
+}
 function drawNotes(el,head){
   const all=[...data.notes].sort((a,b)=>b[1].d-a[1].d),books=Canon.ids.filter(b=>all.some(([,n])=>n.b===b));
   if(!all.length){el.innerHTML=head+'<p class="soft">Toque em um ou mais versículos na leitura e escolha Anotar.</p>';return}
   if(!books.includes(noteBook))noteBook='';
-  const l=all.filter(([,n])=>!noteBook||n.b===noteBook);
-  el.innerHTML=head+`<select id="nbook" aria-label="Livro"><option value="">Todos os livros</option>${books.map(b=>`<option value="${b}" ${b===noteBook?'selected':''}>${esc(Canon.name(b))}</option>`).join('')}</select>`+l.map(([id,n])=>{
-    const ref=esc(versesLabel(n.b,n.c,n.v)),r=`${n.b}.${n.c}.${Math.min(...n.v)}`,tr=n.tr&&(BUILTIN[n.tr]||data.trans.has(n.tr))?n.tr:trans,short=BUILTIN[tr]?.short||data.trans.get(tr)?.name||'';
-    return`<article class="ncard"><header><button class="nref" data-a="goto" data-r="${r}">${ref}</button><time class="small soft">${ago(n.d)}</time></header><button class="nquote" data-a="goto" data-r="${r}"><span data-q="${esc(id)}" data-tr="${esc(tr)}"></span><b>${ref} ${esc(short)}</b></button><button class="nbody" data-a="note" data-id="${esc(id)}">${esc(n.t)}</button><button class="nmore" data-a="note" data-id="${esc(id)}" aria-label="Editar ou apagar a anotação">•••</button></article>`}).join('');
-  $('#nbook').onchange=e=>{noteBook=e.target.value;drawMarks()};
-  for(const e of el.querySelectorAll('[data-q]')){const n=data.notes.get(e.dataset.q),vs=[...n.v].sort((a,b)=>a-b);Promise.all(vs.map(v=>verseText([n.b,n.c,v],e.dataset.tr))).then(t=>e.innerHTML=t.map((x,i)=>`<sup>${vs[i]}</sup>${esc(x)}`).join(' '),()=>e.textContent='Não consegui carregar o texto.')}
+  el.innerHTML=head+bookSelect(books,noteBook)+all.filter(([,n])=>!noteBook||n.b===noteBook).map(([id,n])=>card({...n,v:[...n.v].sort((a,b)=>a-b),tr:trOf(n.tr)},{key:'a anotação',extra:`<button class="nbody" data-a="note" data-id="${esc(id)}">${esc(n.t)}</button>`,edit:`data-a="note" data-id="${esc(id)}"`})).join('');
+  $('#mbook').onchange=e=>{noteBook=e.target.value;drawMarks()};
+  fillCards(el);
 }
+// Versículos seguidos, marcados juntos e com a mesma cor, viram um cartão só
+function highlights(){
+  const l=[];
+  for(const[id,doc]of data.hl){
+    const[b,c]=id.split('-');let last;
+    for(const v of Object.keys(doc.v).map(Number).sort((a,b)=>a-b)){
+      const color=doc.v[v],[d=0,tr]=doc.m?.[v]||[];
+      if(!COLORS[color])continue;
+      if(last&&v===last.v.at(-1)+1&&color===last.color&&d===last.d&&trOf(tr)===last.tr)last.v.push(v);
+      else l.push(last={id,b,c:+c,v:[v],color,d,tr:trOf(tr)});
+    }
+  }
+  return l.sort((x,y)=>y.d-x.d||cmpRef([x.b,x.c,x.v[0]],[y.b,y.c,y.v[0]]));
+}
+const colorDots=(a,cur,attrs,label)=>Object.keys(COLORS).map(c=>`<button class="dot" style="background:var(--${c})" data-a="${a}" data-c="${c}" ${attrs} aria-label="${label(c)}" aria-pressed="${cur===c}"></button>`).join('');
 function drawMarks(){
   const el=$('#v-marcas'),head=`<h2>Marcações</h2><div class="line"><button data-a="kind" data-k="hl" aria-pressed="${kind==='hl'}">Destaques</button><button data-a="kind" data-k="notes" aria-pressed="${kind==='notes'}">Anotações</button></div>`;
   if(kind==='notes')return drawNotes(el,head);
-  const l=[];
-  for(const[id,d]of data.hl){const[b,c]=id.split('-');for(const v in d.v)if(COLORS[d.v[v]]&&(!filter||d.v[v]===filter))l.push([[b,+c,+v],d.v[v]])}
-  l.sort((a,b)=>cmpRef(a[0],b[0]));
-  el.innerHTML=head+`<div class="dots" style="margin-bottom:10px"><button class="btn" data-a="filter" data-c="" aria-pressed="${!filter}">Todas</button>${Object.keys(COLORS).map(c=>`<button class="dot" style="background:var(--${c})" data-a="filter" data-c="${c}" aria-label="Só ${COLORS[c].toLowerCase()}" aria-pressed="${filter===c}"></button>`).join('')}</div>`+(l.slice(0,400).map(([r,c])=>`<button class="row" data-a="goto" data-r="${r.join('.')}"><span class="small soft">${esc(refLabel(r))}</span><p><span class="mark" style="background:var(--${c})" data-t="${r.join('.')}"></span></p></button>`).join('')||'<p class="soft">Toque em um versículo na leitura e escolha uma cor.</p>')+(l.length>400?'<p class="soft">Mostrando os 400 primeiros. Filtre por cor para ver menos.</p>':'');
-  for(const e of el.querySelectorAll('[data-t]')){const[b,c,v]=e.dataset.t.split('.');verseText([b,+c,+v]).then(t=>e.textContent=t,()=>{})}
+  const all=highlights(),books=Canon.ids.filter(b=>all.some(h=>h.b===b));
+  if(!all.length){el.innerHTML=head+'<p class="soft">Toque em um versículo na leitura e escolha uma cor.</p>';return}
+  if(!books.includes(hlBook))hlBook='';
+  const l=all.filter(h=>(!filter||h.color===filter)&&(!hlBook||h.b===hlBook));
+  el.innerHTML=head+`<div class="dots" style="margin-bottom:12px"><button class="btn" data-a="filter" data-c="" aria-pressed="${!filter}">Todas</button>${colorDots('filter',filter,'',c=>'Só '+COLORS[c].toLowerCase())}</div>`+bookSelect(books,hlBook)+(l.slice(0,400).map(h=>card(h,{key:'o destaque',color:h.color,edit:`data-a="hedit" data-id="${h.id}" data-v="${h.v.join(',')}"`})).join('')||'<p class="soft">Nenhum destaque com esse filtro.</p>')+(l.length>400?'<p class="soft">Mostrando 400. Filtre por cor ou livro para ver os outros.</p>':'');
+  $('#mbook').onchange=e=>{hlBook=e.target.value;drawMarks()};
+  fillCards(el);
+}
+function highlightDialog(e){
+  const{id,v}=e.dataset,[b,c]=id.split('-'),vs=v.split(',').map(Number),cur=data.hl.get(id)?.v[vs[0]],at=`data-id="${id}" data-v="${v}"`;
+  dialog(`<header><h3>${esc(versesLabel(b,+c,vs))}</h3>${closeBtn}</header><div class="dots">${colorDots('hcolor',cur,at,c=>COLORS[c])}</div><div class="acts"><button class="btn bad" data-a="hcolor" data-c="" ${at}>Remover destaque</button></div>`);
 }
 
 // ---------- Livros ----------
@@ -675,7 +708,7 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 let downloads=null;
 const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Conecte à internet, feche e abra de novo. Motivo: '+esc(window.OFFLINE.why||'desconhecido')+'.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p><p id="ustat" class="small soft" role="status">Versão ${VERSAO}.</p>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar agora</button>':'<button class="btn" data-a="fupd">Procurar atualização</button>'}</div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='26/12/2026, 3';
+const VERSAO='26/12/2026, 4';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}
@@ -739,7 +772,7 @@ async function restore(file){
     if(j.app!=='biblia-comentada')throw 0;
     toast('Restaurando…',60000);
     const obj=v=>v&&typeof v==='object'&&!Array.isArray(v)?Object.entries(v):[];
-    for(const[id,d]of obj(j.hl))await put('hl',id,{v:{...d.v,...data.hl.get(id)?.v}});
+    for(const[id,d]of obj(j.hl))await put('hl',id,{v:{...d.v,...data.hl.get(id)?.v},m:{...d.m,...data.hl.get(id)?.m}});
     for(const[id,d]of obj(j.notes))if(!data.notes.has(id))await put('notes',id,d);
     const fresh=new Set(obj(j.books).map(x=>x[0]).filter(id=>!data.books.has(id)));
     const done=d=>(d?.items||[]).filter(i=>i.ok).length;
@@ -775,6 +808,7 @@ const ACT={
   tall(){$('#sheet').classList.toggle('tall');drawSheet()},
   close(){sel.clear();sheetChapter=false;closeSheet();paint()},
   color:e=>setColor(e.dataset.c),copy:copyVerses,
+  hedit:highlightDialog,hcolor(e){if(!canSave())return;paintVerses(e.dataset.id,e.dataset.v.split(',').map(Number),e.dataset.c);dlg.close();if(!e.dataset.c)toast('Destaque removido')},
   note(e){
     if(!canSave())return;
     const id=e.dataset.id,n=id&&data.notes.get(id);

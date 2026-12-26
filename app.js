@@ -375,6 +375,22 @@ function drawMarks(){
 
 // ---------- Livros ----------
 let run=null,sample=null,limits=null;
+// Capa: uma miniatura guardada no próprio livro, então vai junto na cópia de segurança
+const isCover=s=>typeof s==='string'&&/^data:image\/(jpeg|png|webp);base64,[\w+/=]+$/.test(s);
+async function coverFrom(blob){
+  const img=new Image();
+  img.src=await new Promise((ok,no)=>{const r=new FileReader();r.onload=()=>ok(r.result);r.onerror=no;r.readAsDataURL(blob)});
+  await img.decode();
+  const k=Math.min(1,240/img.naturalWidth),c=document.createElement('canvas'),x=c.getContext('2d');
+  c.width=Math.round(img.naturalWidth*k);c.height=Math.round(img.naturalHeight*k);
+  x.fillStyle='#fff';x.fillRect(0,0,c.width,c.height);x.drawImage(img,0,0,c.width,c.height);
+  return c.toDataURL('image/jpeg',.82);
+}
+let coverId='';
+async function setCover(file){
+  try{const img=await coverFrom(file),b=data.books.get(coverId);if(b)await put('books',coverId,{...b,img})}
+  catch{toast('Não consegui usar essa imagem.')}
+}
 const docsOf=bk=>[...data.cites].filter(([,d])=>d.bk===bk).sort((a,b)=>a[1].n-b[1].n);
 function stats(bk){const s={all:0,ok:0,d:0};for(const[,x]of docsOf(bk))for(const i of x.items){s.all++;if(i.ok)s.ok++;if(i.l==='d')s.d++}return s}
 let openBook='';
@@ -384,7 +400,7 @@ function drawBooks(){
   if(!list.length){el.innerHTML=mode==='wait'||(mode==='on'&&!loaded.has('books'))?'<h2>Livros</h2><p class="soft">Carregando…</p>':OFF?'<div class="empty"><h2>Traga seus livros comentados</h2><p>No app do Claude, gere os resumos, abra Ajustes e toque em Baixar cópia. Depois restaure o arquivo aqui.</p><button class="btn main" data-a="restore">Restaurar cópia</button><p class="soft">Também dá para adicionar um PDF ou EPUB aqui. Os versículos citados ficam marcados, sem resumo.</p><button class="btn" data-a="addfile">Adicionar PDF ou EPUB</button></div>':`<div class="empty"><h2>Seus livros comentam sua leitura</h2><p>Adicione um PDF ou EPUB. O app acha os versículos citados e marca cada um no texto. Depois o Claude resume o que o autor diz sobre eles.</p><button class="btn main" data-a="addfile">Adicionar PDF ou EPUB</button><button class="btn" data-a="photos">Fotografar páginas</button></div>`;return}
   el.innerHTML=`<div class="head"><h2>Livros</h2>${add}</div>`+list.map(([id,b])=>{
     const s=stats(id),mine=run?.bk===id,pc=s.all?Math.round(s.ok/s.all*100):0,left=s.all-s.ok,on=openBook===id;
-    return`<article class="book"><div><h3>${esc(b.title)}</h3><p class="soft">${b.author?esc(b.author)+'. ':''}${plural(s.all,'referência','referências')}, ${s.d.toLocaleString('pt-BR')} ${s.d===1?'discutida':'discutidas'}. ${b.num==='hebrew'?'Numeração hebraica, convertida.':'Numeração das Bíblias em português.'}</p></div>
+    return`<article class="book"><div class="bhead">${isCover(b.img)?`<button class="cover" data-a="cover" data-id="${id}" aria-label="Trocar a capa"><img src="${b.img}" alt=""></button>`:`<button class="cover none" data-a="cover" data-id="${id}">Adicionar capa</button>`}<div><h3>${esc(b.title)}</h3><p class="soft">${b.author?esc(b.author)+'. ':''}${plural(s.all,'referência','referências')}, ${s.d.toLocaleString('pt-BR')} ${s.d===1?'discutida':'discutidas'}. ${b.num==='hebrew'?'Numeração hebraica, convertida.':'Numeração das Bíblias em português.'}</p></div></div>
     ${left?`<div class="meter" role="progressbar" aria-valuenow="${pc}" aria-valuemin="0" aria-valuemax="100" aria-label="Análise"><i style="width:${pc}%"></i></div><p class="small soft">${mine?`Analisando, ${pc}%. Mantenha esta página aberta.`:OFF?`${plural(left,'referência está','referências estão')} sem resumo. Os resumos são feitos no app do Claude.`:`Faltam resumos de ${plural(left,'referência','referências')}. Isso usa o limite do seu plano do Claude, em cerca de ${plural(calls(id),'pedido','pedidos')}.`}</p>`:''}
     <div class="acts">${left&&!OFF?mine?'<button class="btn" data-a="stop">Pausar</button>':`<button class="btn main" data-a="analyze" data-id="${id}" ${run?'disabled':''}>${s.ok?'Continuar resumos':'Gerar resumos'}</button>`:''}<button class="btn" data-a="refs" data-id="${id}" aria-expanded="${on}">${on?'Ocultar referências':'Ver referências'}</button><button class="btn" data-a="edit" data-id="${id}">Editar</button>${OFF?'':`<button class="btn" data-a="photos" data-id="${id}" ${run?'disabled':''}>Fotografar mais páginas</button>`}</div>
     ${on?refsHTML(id):''}</article>`}).join('');
@@ -402,6 +418,10 @@ async function pdfPages(file,tick){
   try{doc=await pdfjsLib.getDocument({data:await file.arrayBuffer(),isEvalSupported:false,disableFontFace:true}).promise}
   catch(e){throw Error(e?.name==='PasswordException'?'Este PDF está protegido por senha.':'Não consegui abrir este PDF.')}
   const out=[];
+  try{
+    const p=await doc.getPage(1),vp=p.getViewport({scale:240/p.getViewport({scale:1}).width}),c=document.createElement('canvas');
+    c.width=vp.width;c.height=vp.height;await p.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;out.img=c.toDataURL('image/jpeg',.82);
+  }catch{}
   for(let n=1;n<=doc.numPages;n++){
     const p=await doc.getPage(n),c=await p.getTextContent();
     out.push({n,t:Extract.clean(c.items.map(i=>(i.str??'')+(i.hasEOL?'\n':'')).join(''))});
@@ -430,17 +450,20 @@ async function unzip(file){
     m.set(dec.decode(new Uint8Array(cd.buffer,i+46,n)),{how:cd.getUint16(i+10,true),z:cd.getUint32(i+20,true),n:cd.getUint32(i+24,true),at:cd.getUint32(i+42,true)});
     i+=46+n+cd.getUint16(i+30,true)+cd.getUint16(i+32,true);
   }
-  const text=async name=>{
+  const bytes=async name=>{
     const f=m.get(name);if(!f)return null;
     if(f.n>3e7)throw Error('Este EPUB tem uma parte grande demais para ler no celular.');
     const h=await at(f.at,30),a=f.at+30+h.getUint16(26,true)+h.getUint16(28,true);let b=file.slice(a,a+f.z);
     if(f.how===8){if(!window.DecompressionStream)throw Error('Para abrir EPUB, atualize o iPhone para o iOS 16.4 ou mais novo.');b=b.stream().pipeThrough(new DecompressionStream('deflate-raw'))}
     else if(f.how)throw Error('Este EPUB usa uma compactação que o app não lê.');
-    const u=new Uint8Array(await new Response(b).arrayBuffer());
+    return new Uint8Array(await new Response(b).arrayBuffer());
+  };
+  const text=async name=>{
+    const u=await bytes(name);if(!u)return null;
     const enc=u[0]===0xff&&u[1]===0xfe?'utf-16le':u[0]===0xfe&&u[1]===0xff?'utf-16be':/encoding=["']([\w-]+)/i.exec(dec.decode(u.slice(0,200)))?.[1]||'utf-8';
     try{return new TextDecoder(enc).decode(u)}catch{return dec.decode(u)}
   };
-  return{names:m,text};
+  return{names:m,text,bytes};
 }
 const ent=document.createElement('textarea');
 function parseX(t){
@@ -452,7 +475,7 @@ function parseX(t){
 const els=(d,...n)=>[...d.getElementsByTagName('*')].filter(e=>n.includes(e.localName));
 const joinPath=(base,href)=>{const[f,id='']=href.split('#');let q=f;try{q=decodeURIComponent(f)}catch{}const o=[];for(const x of(q?base.replace(/[^/]*$/,'')+q:base).split('/'))x==='..'?o.pop():x&&x!=='.'&&o.push(x);return[o.join('/'),id]};
 async function epubPages(file,tick){
-  const zip=await unzip(file),{names,text}=zip;
+  const zip=await unzip(file),{names,text,bytes}=zip;
   const locked=()=>{throw Error('Este EPUB tem proteção contra cópia (DRM), então o app não consegue ler o texto.')};
   if(names.has('META-INF/license.lcpl')||names.has('META-INF/sinf.xml'))locked();
   const enc=await text('META-INF/encryption.xml');
@@ -463,6 +486,10 @@ async function epubPages(file,tick){
   const opf=parseX(src),meta=n=>els(opf,n).map(e=>e.textContent.replace(/\s+/g,' ').trim()).filter(Boolean);
   const man=new Map(els(opf,'item').map(e=>[e.getAttribute('id'),{f:joinPath(root,e.getAttribute('href')||'')[0],t:e.getAttribute('media-type')||'',p:e.getAttribute('properties')||''}]));
   const spine=els(opf,'itemref').map(e=>man.get(e.getAttribute('idref'))).filter(x=>x&&names.has(x.f)&&!/\bnav\b/.test(x.p)&&/html|xml/.test(x.t));
+  // Capa: a que o arquivo declara ou, na falta, uma imagem com "cover"/"capa" no nome
+  const mc=els(opf,'meta').find(e=>e.getAttribute('name')==='cover')?.getAttribute('content'),image=x=>x&&/^image\//.test(x.t)&&names.has(x.f);
+  const pic=[[...man.values()].find(x=>/\bcover-image\b/.test(x.p)),man.get(mc),[...man].find(([id,x])=>/cover|capa/i.test(id+' '+x.f)&&image(x))?.[1]].find(image);
+  let img='';if(pic)try{img=await coverFrom(new Blob([await bytes(pic.f)],{type:pic.t}))}catch{}
   // Marcas: onde começa cada capítulo (sumário) e cada página impressa, quando o arquivo informa
   const marks=new Map(),put=(base,href,k,l)=>{l=(l||'').replace(/\s+/g,' ').trim();if(!href||!l)return;const[f,id]=joinPath(base,href),key=f+'#'+id;if(!marks.has(key))marks.set(key,{});marks.get(key)[k]??=l};
   const type=e=>(e.getAttribute('epub:type')||'')+' '+(e.getAttribute('role')||'');
@@ -506,7 +533,7 @@ async function epubPages(file,tick){
   }
   push();
   if(out.reduce((a,p)=>a+p.t.length,0)<300)throw Error('Este EPUB não tem texto, só imagens.');
-  return{pages:out,lab,paged,title:meta('title')[0]||'',author:meta('creator').slice(0,3).join(', ')};
+  return{pages:out,lab,paged,img,title:meta('title')[0]||'',author:meta('creator').slice(0,3).join(', ')};
 }
 // Onde a citação está: página impressa, capítulo (EPUB) ou página do arquivo
 const labs=new Map();
@@ -526,7 +553,7 @@ async function importFile(file){
     const ep=epub?await epubPages(file,say('Parte')):null;
     const pages=ep?ep.pages:pdf?await pdfPages(file,say('Página')):textPages(await file.text());
     const scan=Extract.read(pages);
-    imp={scan,pages:pages.length,title:ep?.title||file.name.replace(/\.[^.]+$/,'').replace(/_/g,' '),pdf,lab:ep&&JSON.stringify(ep.lab)};
+    imp={scan,img:ep?ep.img:pages.img,pages:pages.length,title:ep?.title||file.name.replace(/\.[^.]+$/,'').replace(/_/g,' '),pdf,lab:ep&&JSON.stringify(ep.lab)};
     const e=scan.ev,n=scan.list.reduce((a,x)=>a+x.ms.length,0),eg=l=>[...new Set(l)].slice(0,3).join(', ');
     if(!n){dialog(`<header><h3>Nenhuma referência encontrada</h3>${closeBtn}</header><p>Li ${plural(pages.length,'página','páginas')} e não achei citações bíblicas no formato livro, capítulo e versículo.</p>`);return}
     dialog(`<header><h3>Adicionar livro</h3>${closeBtn}</header>
@@ -543,7 +570,7 @@ async function addBook(btn){
   const title=$('#btitle').value.trim();
   if(!title){$('#btitle').focus();toast('Escreva o título do livro.');return}
   btn.disabled=true;btn.textContent='Salvando…';
-  const num=$('#bnum').value,id=uid(),blocks=Extract.blocks(imp.scan,num),b={title,author:$('#bauthor').value.trim(),num,off:(parseInt($('#bfirst')?.value)||1)-1,d:Date.now(),...(imp.lab?{lab:imp.lab}:{})};
+  const num=$('#bnum').value,id=uid(),blocks=Extract.blocks(imp.scan,num),b={title,author:$('#bauthor').value.trim(),num,off:(parseInt($('#bfirst')?.value)||1)-1,d:Date.now(),...(imp.lab?{lab:imp.lab}:{}),...(imp.img?{img:imp.img}:{})};
   try{
     for(const[n,x]of blocks.entries()){
       await put('texts',id+'-'+n,{bk:id,n,pages:x.pages});
@@ -639,7 +666,7 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 let downloads=null;
 const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Conecte à internet, feche e abra de novo. Motivo: '+esc(window.OFFLINE.why||'desconhecido')+'.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p><p id="ustat" class="small soft" role="status">Versão ${VERSAO}.</p>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar agora</button>':'<button class="btn" data-a="fupd">Procurar atualização</button>'}</div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='26/12/2026, 1';
+const VERSAO='26/12/2026, 2';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}
@@ -710,7 +737,7 @@ async function restore(file){
     for(const[id,d]of obj(j.texts))if(fresh.has(d.bk))await put('texts',id,d);
     // Livro que já existe recebe os resumos que faltavam ou uma revisão mais nova (rev)
     for(const[id,d]of obj(j.cites))if(fresh.has(d.bk)||(data.books.has(d.bk)&&(!data.cites.has(id)||done(d)>done(data.cites.get(id))||((d.rev||0)>(data.cites.get(id).rev||0)&&done(d)>=done(data.cites.get(id))))))await put('cites',id,d);
-    for(const[id,d]of obj(j.books))if(fresh.has(id))await put('books',id,d);
+    for(const[id,d]of obj(j.books)){const cur=data.books.get(id);if(fresh.has(id))await put('books',id,d);else if(cur&&!cur.img&&isCover(d.img))await put('books',id,{...cur,img:d.img})}
     toast('Cópia restaurada');
   }catch{toast('Este arquivo não é uma cópia deste app, ou não foi possível salvar.',7000)}
 }
@@ -761,8 +788,10 @@ const ACT={
   },
   edit(e){
     const id=e.dataset.id,b=data.books.get(id);
-    dialog(`<header><h3>Editar livro</h3>${closeBtn}</header><label class="f">Título<input id="btitle" type="text" value="${esc(b.title)}"></label><label class="f">Autor<input id="bauthor" type="text" value="${esc(b.author)}"></label>${b.lab?'':`<label class="f">Número impresso na página 1 do arquivo<input id="bfirst" type="number" value="${(b.off||0)+1}"></label>`}<div class="acts"><button class="btn main" data-a="esave" data-id="${id}">Salvar</button><button class="btn bad" data-a="askdel" data-id="${id}">Apagar livro</button></div>`);
+    dialog(`<header><h3>Editar livro</h3>${closeBtn}</header><label class="f">Título<input id="btitle" type="text" value="${esc(b.title)}"></label><label class="f">Autor<input id="bauthor" type="text" value="${esc(b.author)}"></label>${b.lab?'':`<label class="f">Número impresso na página 1 do arquivo<input id="bfirst" type="number" value="${(b.off||0)+1}"></label>`}<div class="acts"><button class="btn main" data-a="esave" data-id="${id}">Salvar</button>${b.img?`<button class="btn" data-a="nocover" data-id="${id}">Remover capa</button>`:''}<button class="btn bad" data-a="askdel" data-id="${id}">Apagar livro</button></div>`);
   },
+  cover(e){if(!canSave())return;coverId=e.dataset.id;$('#fcover').value='';$('#fcover').click()},
+  nocover(e){if(!canSave())return;const{img,...b}=data.books.get(e.dataset.id);put('books',e.dataset.id,b);dlg.close()},
   esave(e){const id=e.dataset.id,t=$('#btitle').value.trim();if(!t||!canSave())return;put('books',id,{...data.books.get(id),title:t,author:$('#bauthor').value.trim(),off:$('#bfirst')?(parseInt($('#bfirst').value)||1)-1:data.books.get(id).off||0});dlg.close()},
   askdel(e){const b=data.books.get(e.dataset.id);ask('Apagar '+b.title+'?','Os resumos deste livro também serão apagados. Seus destaques e notas continuam.',`data-a="delbook" data-id="${e.dataset.id}"`,'Apagar')},
   delbook:e=>delBook(e.dataset.id),
@@ -788,6 +817,7 @@ document.addEventListener('keydown',ev=>{
   else if(tab==='ler'&&!dlg.open&&!ev.target.matches?.('input,textarea,select')){if(ev.key==='ArrowLeft')step(-1);if(ev.key==='ArrowRight')step(1)}
 });
 document.addEventListener('input',ev=>{if(ev.target.id==='q')pickInput(ev.target.value.trim())});
+$('#fcover').onchange=e=>e.target.files[0]&&setCover(e.target.files[0]);
 $('#fbook').onchange=e=>e.target.files[0]&&importFile(e.target.files[0]);
 $('#fphoto').onchange=e=>readPhotos([...e.target.files]);
 $('#fbible').onchange=e=>e.target.files[0]&&importBible(e.target.files[0]);

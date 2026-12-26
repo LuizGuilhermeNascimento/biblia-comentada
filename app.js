@@ -568,7 +568,7 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 let downloads=null;
 const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Conecte à internet, feche e abra de novo. Motivo: '+esc(window.OFFLINE.why||'desconhecido')+'.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p><p id="ustat" class="small soft" role="status">Versão ${VERSAO}.</p>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar agora</button>':'<button class="btn" data-a="fupd">Procurar atualização</button>'}</div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='25/12/2026, 8';
+const VERSAO='25/12/2026, 9';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}
@@ -637,8 +637,8 @@ async function restore(file){
     const fresh=new Set(obj(j.books).map(x=>x[0]).filter(id=>!data.books.has(id)));
     const done=d=>(d?.items||[]).filter(i=>i.ok).length;
     for(const[id,d]of obj(j.texts))if(fresh.has(d.bk))await put('texts',id,d);
-    // Livro que já existe recebe os resumos que faltavam
-    for(const[id,d]of obj(j.cites))if(fresh.has(d.bk)||(data.books.has(d.bk)&&(!data.cites.has(id)||done(d)>done(data.cites.get(id)))))await put('cites',id,d);
+    // Livro que já existe recebe os resumos que faltavam ou uma revisão mais nova (rev)
+    for(const[id,d]of obj(j.cites))if(fresh.has(d.bk)||(data.books.has(d.bk)&&(!data.cites.has(id)||done(d)>done(data.cites.get(id))||((d.rev||0)>(data.cites.get(id).rev||0)&&done(d)>=done(data.cites.get(id))))))await put('cites',id,d);
     for(const[id,d]of obj(j.books))if(fresh.has(id))await put('books',id,d);
     toast('Cópia restaurada');
   }catch{toast('Este arquivo não é uma cópia deste app, ou não foi possível salvar.',7000)}

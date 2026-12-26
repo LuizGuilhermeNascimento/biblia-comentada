@@ -143,19 +143,54 @@ const GS=[[/th/,'th: como em think, do inglês'],[/ch/,'ch: k soprado, perto do 
 const sounds=(t,heb)=>{const l=(heb?HS:GS).filter(x=>x[0].test(t.toLowerCase())).map(x=>`<li>${x[1].replace(/^[^:]+/,'<b>$&</b>')}</li>`);return l.length?`<ul class="small soft">${l.join('')}</ul>`:''};
 // Painel da palavra: sentido aqui, gramática, traduções e onde mais aparece
 let wordNo=0;
-async function wordDialog(e){
-  const f=book.f[e.dataset.f],g=book.g[e.dataset.g],k=f[2],heb=k[0]==='H',no=++wordNo;
-  const draw=(x,err)=>dialog(`<header><h3 class="orig" lang="${heb?'he':'el'}">${esc(f[0])}</h3>${closeBtn}</header>
+const wordDialog=e=>showWord(book,+e.dataset.f,+e.dataset.g);
+// Sem versículo (src nulo), o painel mostra só o verbete do dicionário
+async function showWord(src,fi,gi,key){
+  const f=src?.f[fi],g=src?.g[gi],k=f?f[2]:key,heb=k?k[0]==='H':Canon.order[pos[0]]<39,no=++wordNo,lang=heb?'he':'el';
+  const draw=(x,err)=>dialog(`<header><h3 class="orig" lang="${lang}">${esc(f?f[0]:x?.[0]??'')}</h3>${closeBtn}</header>
   ${k?`<p class="soft">Strong ${k}</p>`:''}
-  <div><p class="soft small">Como se pronuncia</p><p class="big say">${esc(latin(f))}</p>${sounds(f[1],heb)}</div>
-  <div><p class="soft small">Neste versículo</p><p class="big">${g==='–'?'Sem tradução própria em português':esc(g)}</p><p>${esc(book.m[f[3]])}</p>${f[5]?`<p class="small soft">${f[5]===2?'Só está no Texto Recebido, não nas edições críticas atuais.':'Reconstruída a partir da antiga tradução grega.'}</p>`:''}</div>
-  ${x?`<div><p class="soft small">Forma de dicionário</p><p><span class="orig sm" lang="${heb?'he':'el'}">${esc(x[0])}</span> ${esc(x[1])}</p><p class="soft small">Sentido em inglês, no léxico do STEPBible: ${esc(x[4])}</p></div>
+  ${f||x?`<div><p class="soft small">Como se pronuncia</p><p class="big say">${esc(f?latin(f):x[1])}</p>${sounds(f?f[1]:x[1],heb)}</div>`:''}
+  ${f?`<div><p class="soft small">Neste versículo</p><p class="big">${g==='–'?'Sem tradução própria em português':esc(g)}</p><p>${esc(src.m[f[3]])}</p>${f[5]?`<p class="small soft">${f[5]===2?'Só está no Texto Recebido, não nas edições críticas atuais.':'Reconstruída a partir da antiga tradução grega.'}</p>`:''}</div>`:''}
+  ${x?`<div><p class="soft small">Forma de dicionário</p><p><span class="orig sm" lang="${lang}">${esc(x[0])}</span> ${esc(x[1])}</p><p class="soft small">Sentido em inglês, no léxico do STEPBible: ${esc(x[4])}</p></div>
   ${x[3].length?`<div><p class="soft small">Como a Bíblia Livre traduz</p><div class="uses">${x[3].map((t,i)=>i%2?'':`<span>${esc(t)} <b>${x[3][i+1].toLocaleString('pt-BR')}</b></span>`).join('')}</div></div>`:''}
   <button class="btn main" data-a="occ" data-k="${k}">${x[2]===1?'Só aparece aqui':`Ver onde mais aparece (${x[2].toLocaleString('pt-BR')} vezes)`}</button>`:k?`<p class="soft">${err?'Não consegui carregar o dicionário. Confira a conexão.':'Carregando o dicionário…'}</p>`:''}`);
   draw();
   if(!k)return;
   let x,err;try{x=(await getInter('lex-'+lexOf(k)))[k]}catch{err=1}
-  if(no===wordNo&&dlg.open){draw(x,err);if(x?.[2]===1)dlg.querySelector('[data-a=occ]').remove()}
+  if(no===wordNo&&dlg.open){draw(x,err);if(x?.[2]===1)dlg.querySelector('[data-a=occ]')?.remove()}
+}
+// Palavras em hebraico ou grego dentro de um resumo
+const linkWords=(t,i)=>t.replace(/[\u0591-\u05BD\u05BF-\u05F4]{2,}|[\u0370-\u03FF\u1F00-\u1FFF]{2,}/g,w=>`<button class="lw" data-a="lemma" lang="${/[\u0590-\u05FF]/.test(w)?'he':'el'}" data-w="${w}" data-r="${i.a.join('.')}.${i.z[1]===i.a[1]?i.z[2]:i.a[2]}">${w}</button>`);
+const vowels=w=>w.normalize('NFD').replace(/[\u0591-\u05AF\u05BD\u05BF\u05C0\u05C3-\u05C6]|[^\p{L}\p{M}]/gu,'');
+const bare=w=>w.normalize('NFD').replace(/[^\p{L}]/gu,'').toLowerCase().replace(/ς/g,'σ');
+// Acha o número Strong: primeiro nas palavras do próprio versículo, depois no dicionário
+async function findWord(w,ref){
+  const[b,c,v,end]=ref.split('.'),heb=/[\u0590-\u05FF]/.test(w),key=heb?vowels:bare,W=key(w),C=bare(w);
+  const same=Canon.order[b]<39===heb,src=same?await getInter(b.toLowerCase()).catch(()=>null):null;
+  const lexAll=async names=>Object.assign({},...await Promise.all(names.map(n=>getInter('lex-'+n))));
+  const prefixed=f=>f.endsWith(C)&&/^[והבלכמש]{0,2}$/.test(f.slice(0,f.length-C.length));
+  if(src){
+    const words=[];
+    for(let n=+v;n<=Math.min(+end,+v+4);n++){const l=src.v[c-1]?.[n-1]||[];for(let k=0;k<l.length;k+=2)words.push([l[k],l[k+1]])}
+    const lex=await lexAll([...new Set(words.map(([f])=>src.f[f][2]).filter(Boolean).map(lexOf))]).catch(()=>({}));
+    const lemma=([f],fn)=>{const x=lex[src.f[f][2]];return!!x&&fn(x[0])===fn(w)};
+    for(const test of[x=>lemma(x,key),([f])=>key(src.f[f][0])===W,x=>lemma(x,bare),([f])=>prefixed(bare(src.f[f][0]))]){
+      const hit=words.find(test);if(hit)return{src,f:hit[0],g:hit[1]};
+    }
+  }
+  const all=Object.entries(await lexAll(LEX.filter(n=>n[0]===(heb?'h':'g'))));
+  const best=test=>all.filter(([,x])=>test(x[0])).sort((a,b)=>b[1][2]-a[1][2])[0]?.[0];
+  const form=test=>src?.f.find(f=>f[2]&&test(f[0]))?.[2];
+  const stem=heb&&C.replace(/(ות|ים)$/,'');
+  const k=best(l=>key(l)===W)||form(f=>key(f)===W)||best(l=>bare(l)===C)||form(f=>prefixed(bare(f)))||(stem&&stem!==C&&best(l=>bare(l).replace(/ם$/,'מ')===stem.replace(/ם$/,'מ')))||(heb&&/^[והבלכמש]/.test(C)&&best(l=>bare(l)===C.slice(1)));
+  return k?{k}:null;
+}
+async function lemmaDialog(e){
+  const no=++wordNo;let hit;
+  try{hit=await findWord(e.dataset.w,e.dataset.r)}catch{toast('Não consegui abrir o dicionário. Confira a conexão.');return}
+  if(no!==wordNo)return;
+  if(!hit){toast('Não achei esta palavra no dicionário.');return}
+  hit.src?showWord(hit.src,hit.f,hit.g):showWord(null,0,0,hit.k);
 }
 async function occDialog(k,n=30){
   const no=++wordNo;let x,o;
@@ -198,7 +233,7 @@ function citeHTML(list){
   return[...by].map(([bk,items])=>{
     const b=data.books.get(bk);if(!b)return'';
     items.sort((x,y)=>(x.l==='d'?0:1)-(y.l==='d'?0:1)||x.p-y.p);
-    return`<section class="src"><h3>${esc(b.title)}${b.author?`<span class="soft">, ${esc(b.author)}</span>`:''}</h3>${items.map(i=>`<div class="cite"><div class="m">${i.ok?`<b>${i.l==='d'?'Discutido':'Citado'}</b>`:''}<span>${esc(i.r)}${i.i?' (deduzida)':''}</span><span>${esc(place(b,i))}</span></div>${i.t?`<p>${esc(i.t)}</p>`:`<p class="small">${esc(i.x)}</p>`}${i.q?`<q>${esc(i.q)}</q>`:''}${i.f?'<p class="small soft">Lido de foto. Confira no livro.</p>':''}</div>`).join('')}</section>`;
+    return`<section class="src"><h3>${esc(b.title)}${b.author?`<span class="soft">, ${esc(b.author)}</span>`:''}</h3>${items.map(i=>`<div class="cite"><div class="m">${i.ok?`<b>${i.l==='d'?'Discutido':'Citado'}</b>`:''}<span>${esc(i.r)}${i.i?' (deduzida)':''}</span><span>${esc(place(b,i))}</span></div>${i.t?`<p>${linkWords(esc(i.t),i)}</p>`:`<p class="small">${esc(i.x)}</p>`}${i.q?`<q>${esc(i.q)}</q>`:''}${i.f?'<p class="small soft">Lido de foto. Confira no livro.</p>':''}</div>`).join('')}</section>`;
   }).join('');
 }
 let sheetChapter=false;
@@ -230,8 +265,44 @@ async function copyVerses(){
 
 // ---------- Janelas ----------
 const dlg=$('#dlg');let draft=null;
-const dialog=html=>{dlg.firstElementChild.innerHTML=html;if(!dlg.open)dlg.showModal();dlg.scrollTop=0};
-const closeBtn='<button class="btn" data-a="dclose">Fechar</button>';
+const dialog=html=>{dlg.querySelector('.in').innerHTML=html;if(!dlg.open)dlg.showModal();dlg.scrollTop=0};
+const closeBtn='<button class="btn x" data-a="dclose">Fechar</button>';
+// Arrastar para baixo fecha o painel; na alça do painel do versículo, arrastar para cima amplia
+function dismiss(el){
+  if(el!==dlg){ACT.close();return true}
+  if(dlg.querySelector('#tick'))return false;
+  const n=dlg.querySelector('#ntext');
+  if(n&&draft&&n.value!==draft.t){toast('A nota mudou. Toque em Salvar ou Cancelar.');return false}
+  dlg.close();return true;
+}
+function swipe(el,scroller){
+  let s=null;
+  const back=()=>{el.style.transition='transform .2s';el.style.transform='';setTimeout(()=>el.style.transition='',220)};
+  el.addEventListener('touchstart',ev=>{
+    s=null;if(ev.touches.length>1||ev.target.closest('input,textarea,select'))return;
+    const t=ev.touches[0];s={x:t.clientX,y:t.clientY,at:ev.timeStamp,head:!!ev.target.closest('.grab,header'),dy:0,drag:false};
+  },{passive:true});
+  el.addEventListener('touchmove',ev=>{
+    if(!s)return;
+    const t=ev.touches[0],dx=t.clientX-s.x,dy=t.clientY-s.y;
+    if(!s.drag){
+      if(Math.abs(dx)>Math.abs(dy)){if(Math.abs(dx)>8)s=null;return}
+      if(dy<0){if(s.head&&el!==dlg&&dy<-30){el.classList.add('tall');drawSheet();s=null}else if(s.head)ev.preventDefault();else s=null;return}
+      if(!s.head&&scroller().scrollTop>0){s=null;return}
+      ev.preventDefault();if(dy<8)return;s.drag=true;
+    }
+    ev.preventDefault();s.dy=Math.max(0,dy);el.style.transform=`translateY(${s.dy}px)`;
+  },{passive:false});
+  const end=ev=>{
+    const g=s;s=null;if(!g?.drag)return;
+    const far=g.dy>Math.min(120,el.offsetHeight/4)||(g.dy>30&&g.dy/(ev.timeStamp-g.at)>.5);
+    if(ev.type==='touchcancel'||!far){back();return}
+    el.style.transition='transform .18s';el.style.transform='translateY(100%)';
+    setTimeout(()=>{el.style.transition='';const ok=dismiss(el);ok?el.style.transform='':back()},180);
+  };
+  el.addEventListener('touchend',end);el.addEventListener('touchcancel',end);
+}
+swipe(dlg,()=>dlg);swipe($('#sheet'),()=>$('#sheet .in'));
 dlg.addEventListener('close',()=>{draft=null});
 function noteDialog(d){
   draft=d;
@@ -259,7 +330,7 @@ async function words(){
   }
   if(box.isConnected)box.innerHTML=`<p class="soft">${n?plural(n,'versículo','versículos')+(n>150?'. Mostrando os 150 primeiros.':''):'Nada encontrado.'}</p>`+html;
 }
-const ask=(title,text,action,label)=>dialog(`<header><h3>${esc(title)}</h3></header><p>${esc(text)}</p><div class="acts"><button class="btn bad" ${action}>${esc(label)}</button>${closeBtn}</div>`);
+const ask=(title,text,action,label)=>dialog(`<header><h3>${esc(title)}</h3></header><p>${esc(text)}</p><div class="acts"><button class="btn bad" ${action}>${esc(label)}</button><button class="btn" data-a="dclose">Cancelar</button></div>`);
 
 // ---------- Início ----------
 const chevron='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5L16 12l-6.5 6.5"/></svg>';
@@ -568,7 +639,7 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 let downloads=null;
 const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Conecte à internet, feche e abra de novo. Motivo: '+esc(window.OFFLINE.why||'desconhecido')+'.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p><p id="ustat" class="small soft" role="status">Versão ${VERSAO}.</p>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar agora</button>':'<button class="btn" data-a="fupd">Procurar atualização</button>'}</div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='25/12/2026, 9';
+const VERSAO='26/12/2026, 1';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}
@@ -658,7 +729,7 @@ const ACT={
   resume:()=>setTab('ler'),sug:e=>suggestDialog(e.dataset.b),
   async dcopy(){const v=dailyVerse(new Date());try{await navigator.clipboard.writeText($('#dtext').textContent+'\n'+versesLabel(v.b,v.c,v.v)+' ('+transName()+')');toast('Copiado')}catch{toast('O navegador não deixou copiar.')}},
   inter(){inter=!inter;mem.set('inter',inter);interBtn();openChapter()},
-  word:e=>wordDialog(e),occ:e=>occDialog(e.dataset.k,+e.dataset.n||30),
+  word:e=>wordDialog(e),lemma:e=>lemmaDialog(e),grab:e=>dismiss(e.closest('#sheet,dialog')),occ:e=>occDialog(e.dataset.k,+e.dataset.n||30),
   reload:()=>location.reload(),fupd:e=>findUpdate(e),
   pron(e){mem.set('pron',e.dataset.k);drawSettings();openChapter()},
   iopt(e){mem.set(e.dataset.k,e.dataset.v==='1');drawSettings();openChapter()},

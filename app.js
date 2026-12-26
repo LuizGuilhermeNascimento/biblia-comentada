@@ -77,15 +77,15 @@ async function connect(){
 // ---------- Texto bíblico ----------
 const cache=new Map();
 let trans=mem.get('trans')||'blivre';
-async function bibleBook(id){
-  const k=trans+'/'+id;
+async function bibleBook(id,tr=trans){
+  const k=tr+'/'+id;
   if(!cache.has(k))cache.set(k,(async()=>{
-    if(!BUILTIN[trans]){
-      const d=await getDoc('bible',trans+'-'+id);
+    if(!BUILTIN[tr]){
+      const d=await getDoc('bible',tr+'-'+id);
       if(!d)throw Error('sem texto');
       return JSON.parse(d.j);
     }
-    const r=await fetch(BUILTIN[trans].dir+id.toLowerCase()+'.json');
+    const r=await fetch(BUILTIN[tr].dir+id.toLowerCase()+'.json');
     if(!r.ok)throw Error(r.status);
     return r.json();
   })());
@@ -98,7 +98,7 @@ const interURL=n=>'inter/'+n+'.json'+(OFF?'?v='+LEXV:'');
 const getInter=n=>{if(!files.has(n))files.set(n,fetch(interURL(n)).then(r=>{if(!r.ok)throw Error(r.status);return r.json()}).catch(e=>{files.delete(n);throw e}));return files.get(n)};
 const lexOf=k=>k[0].toLowerCase()+Math.floor(parseInt(k.slice(1))/1000);
 const transName=()=>BUILTIN[trans]?.short||data.trans.get(trans)?.name||'';
-const verseText=async([b,c,v])=>(await bibleBook(b))[c-1]?.[v-1]??'';
+const verseText=async([b,c,v],tr)=>(await bibleBook(b,tr))[c-1]?.[v-1]??'';
 
 // ---------- Leitura ----------
 let inter=!!mem.get('inter'),book=null,tab='inicio',pos=mem.get('pos'),sel=new Set(),chapter=[],loadNo=0;
@@ -306,7 +306,7 @@ swipe(dlg,()=>dlg);swipe($('#sheet'),()=>$('#sheet .in'));
 dlg.addEventListener('close',()=>{draft=null});
 function noteDialog(d){
   draft=d;
-  dialog(`<header><h3>${esc(versesLabel(d.b,d.c,d.v))}</h3><button class="btn" data-a="dclose">Cancelar</button></header><textarea id="ntext" rows="8" aria-label="Nota" placeholder="Escreva sua nota">${esc(d.t)}</textarea><div class="acts"><button class="btn main" data-a="nsave">Salvar</button>${d.id?'<button class="btn bad" data-a="ndel">Apagar nota</button>':''}</div>`);
+  dialog(`<header><h3>${esc(versesLabel(d.b,d.c,d.v))}</h3><button class="btn" data-a="dclose">Cancelar</button></header><textarea id="ntext" rows="8" aria-label="Nota" placeholder="Escreva sua nota">${esc(d.t)}</textarea><div class="acts"><button class="btn main" data-a="nsave">Salvar</button>${d.id?'<button class="btn bad" data-a="ndel">Apagar anotação</button>':''}</div>`);
   $('#ntext').focus();
 }
 function pickDialog(){
@@ -358,14 +358,23 @@ function suggestDialog(b){
 }
 
 // ---------- Marcações ----------
-let kind='hl',filter='';
+let kind='hl',filter='',noteBook='';
+const ago=d=>{const m=(Date.now()-d)/6e4,day=m/1440;return m<1?'agora':m<60?Math.floor(m)+' min':day<1?Math.floor(m/60)+' h':day<7?Math.floor(day)+'d':day<30?Math.floor(day/7)+' sem':day<365?Math.floor(day/30)+(day<60?' mês':' meses'):Math.floor(day/365)+(day<730?' ano':' anos')};
+// Anotações em cartões: referência, versículo na tradução em que foi anotado e o texto
+function drawNotes(el,head){
+  const all=[...data.notes].sort((a,b)=>b[1].d-a[1].d),books=Canon.ids.filter(b=>all.some(([,n])=>n.b===b));
+  if(!all.length){el.innerHTML=head+'<p class="soft">Toque em um ou mais versículos na leitura e escolha Anotar.</p>';return}
+  if(!books.includes(noteBook))noteBook='';
+  const l=all.filter(([,n])=>!noteBook||n.b===noteBook);
+  el.innerHTML=head+`<select id="nbook" aria-label="Livro"><option value="">Todos os livros</option>${books.map(b=>`<option value="${b}" ${b===noteBook?'selected':''}>${esc(Canon.name(b))}</option>`).join('')}</select>`+l.map(([id,n])=>{
+    const ref=esc(versesLabel(n.b,n.c,n.v)),r=`${n.b}.${n.c}.${Math.min(...n.v)}`,tr=n.tr&&(BUILTIN[n.tr]||data.trans.has(n.tr))?n.tr:trans,short=BUILTIN[tr]?.short||data.trans.get(tr)?.name||'';
+    return`<article class="ncard"><header><button class="nref" data-a="goto" data-r="${r}">${ref}</button><time class="small soft">${ago(n.d)}</time></header><button class="nquote" data-a="goto" data-r="${r}"><span data-q="${esc(id)}" data-tr="${esc(tr)}"></span><b>${ref} ${esc(short)}</b></button><button class="nbody" data-a="note" data-id="${esc(id)}">${esc(n.t)}</button><button class="nmore" data-a="note" data-id="${esc(id)}" aria-label="Editar ou apagar a anotação">•••</button></article>`}).join('');
+  $('#nbook').onchange=e=>{noteBook=e.target.value;drawMarks()};
+  for(const e of el.querySelectorAll('[data-q]')){const n=data.notes.get(e.dataset.q),vs=[...n.v].sort((a,b)=>a-b);Promise.all(vs.map(v=>verseText([n.b,n.c,v],e.dataset.tr))).then(t=>e.innerHTML=t.map((x,i)=>`<sup>${vs[i]}</sup>${esc(x)}`).join(' '),()=>e.textContent='Não consegui carregar o texto.')}
+}
 function drawMarks(){
-  const el=$('#v-marcas'),head=`<h2>Marcações</h2><div class="line"><button data-a="kind" data-k="hl" aria-pressed="${kind==='hl'}">Destaques</button><button data-a="kind" data-k="notes" aria-pressed="${kind==='notes'}">Notas</button></div>`;
-  if(kind==='notes'){
-    const l=[...data.notes].sort((a,b)=>b[1].d-a[1].d);
-    el.innerHTML=head+(l.map(([id,n])=>`<div class="row"><button class="link" data-a="goto" data-r="${n.b}.${n.c}.${Math.min(...n.v)}">${esc(versesLabel(n.b,n.c,n.v))}</button><button class="mynote" data-a="note" data-id="${esc(id)}">${esc(n.t)}</button></div>`).join('')||'<p class="soft">Toque em um ou mais versículos na leitura e escolha Anotar.</p>');
-    return;
-  }
+  const el=$('#v-marcas'),head=`<h2>Marcações</h2><div class="line"><button data-a="kind" data-k="hl" aria-pressed="${kind==='hl'}">Destaques</button><button data-a="kind" data-k="notes" aria-pressed="${kind==='notes'}">Anotações</button></div>`;
+  if(kind==='notes')return drawNotes(el,head);
   const l=[];
   for(const[id,d]of data.hl){const[b,c]=id.split('-');for(const v in d.v)if(COLORS[d.v[v]]&&(!filter||d.v[v]===filter))l.push([[b,+c,+v],d.v[v]])}
   l.sort((a,b)=>cmpRef(a[0],b[0]));
@@ -666,7 +675,7 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 let downloads=null;
 const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Conecte à internet, feche e abra de novo. Motivo: '+esc(window.OFFLINE.why||'desconhecido')+'.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p><p id="ustat" class="small soft" role="status">Versão ${VERSAO}.</p>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar agora</button>':'<button class="btn" data-a="fupd">Procurar atualização</button>'}</div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='26/12/2026, 2';
+const VERSAO='26/12/2026, 3';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}
@@ -771,8 +780,8 @@ const ACT={
     const id=e.dataset.id,n=id&&data.notes.get(id);
     noteDialog(n?{id,...n}:{b:pos[0],c:pos[1],v:[...sel].sort((a,b)=>a-b),t:''});
   },
-  nsave(){const t=$('#ntext').value.trim();if(!t){$('#ntext').focus();return}const{id,b,c,v}=draft;put('notes',id||uid(),{b,c,v,t,d:Date.now()});dlg.close()},
-  ndel(){put('notes',draft.id,null);dlg.close();toast('Nota apagada')},
+  nsave(){const t=$('#ntext').value.trim();if(!t){$('#ntext').focus();return}const{id,b,c,v}=draft;put('notes',id||uid(),{b,c,v,t,d:Date.now(),tr:draft.tr||trans});dlg.close()},
+  ndel(){put('notes',draft.id,null);dlg.close();toast('Anotação apagada')},
   dclose:()=>dlg.close(),
   pbook(e){const b=e.dataset.b;if(COUNTS[b].length===1){dlg.close();goRef([b,1,0]);return}dialog(`<header><h3>${Canon.name(b)}</h3><button class="btn" data-a="pick">Voltar</button></header><div class="grid">${COUNTS[b].map((_,i)=>`<button data-a="goto" data-r="${b}.${i+1}.0">${i+1}</button>`).join('')}</div>`)},
   goto(e){if(dlg.open)dlg.close();goRef(toRef(e.dataset.r))},words,

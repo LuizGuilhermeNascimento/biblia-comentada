@@ -125,10 +125,22 @@ async function openChapter(goTo){
   $('#main').scrollTop=0;
   if(goTo){const e=$(`#text [data-v="${goTo}"]`);e?.scrollIntoView({block:'center'});if(e){sel.add(goTo);paint();drawSheet()}}
 }
+// Onde a tradução corta o versículo em outro ponto que o hebraico/grego.
+// {livro.capítulo.versículo: [[versículo original, palavra em que começa, [hash do início na tradução]]]}
+const DIVS={"1KI.18.34":[[33,9,[481288233,662916811,2849143112,3519257679]]],"MAT.5.45":[[45,9,[3127233592]]],"MAT.9.2":[[2,8,[2784988127,3327825675]]],"MAT.15.6":[[6,10,[2636332505,3915953882]]],"LUK.6.18":[[18,10,[138670416]]],"LUK.7.15":[[15,7,[2710480717]]],"LUK.9.8":[[8,6,[815823341]]],"JHN.8.4":[[3,13,[4293464153]]],"ACT.3.20":[[20,9,[2168374958,3390978300,3518193185]]],"ACT.9.29":[[28,9,[161405407,1835352599,2090439104,3952669793]]],"ACT.10.47":[[46,9,[2396732010]]],"ACT.13.33":[[33,11,[444347457,3824919225]]],"ROM.9.12":[[12,7,[910349360,3985873992,4057997617]]],"1CO.6.10":[[9,9,[1768852284]],[9,17,[2740526065]]],"1TH.2.7":[[7,7,[855144270,1182543987,2557927040]]],"HEB.1.2":[[2,9,[705154721]]],"HEB.11.19":[[19,9,[3819192986]]],"1JN.2.14":[[14,7,[792074862,2305429145,2810184738]]],"REV.18.17":[[17,7,[1752836882,2069785640]]],"LUK.7.19":[[18,9,[1251605845,2478483559,4119582777]]],"LEV.23.12":[[11,6,[2123432029]]],"JOS.15.4":[[3,11,[2317787124]]],"JDG.16.14":[[14,8,[889048746]]],"1SA.14.37":[[36,20,[3248576075]]],"2CH.3.13":[[13,6,[3663708771]]],"2CH.5.10":[[9,13,[2551047719]]],"2CH.13.2":[[2,4,[3554319073]]],"2CH.18.8":[[7,23,[1103784196]]],"2CH.22.3":[[2,10,[3503828832]]],"2CH.24.2":[[1,9,[2850395667]]],"2CH.24.26":[[25,18,[2752097217]]],"2CH.34.13":[[12,20,[2426822151]]],"2CH.34.16":[[15,11,[1302264937]]],"EZR.2.46":[[46,2,[1561650266]]],"EZR.6.4":[[4,9,[4065006001]]],"NEH.11.12":[[11,9,[734774886]]],"JER.20.3":[[3,8,[250745598]]],"JER.52.23":[[22,15,[1022853861]]],"1CO.15.43":[[43,6,[3960853853]]],"EXO.36.26":[[26,3,[2134751251]]],"EXO.36.32":[[31,4,[2399230061]]],"JOS.19.29":[[29,7,[75622942]]],"JDG.13.4":[[3,13,[2443518448]]],"2SA.1.22":[[21,14,[3077330458]]],"1KI.7.4":[[3,8,[3814757910]]],"PRO.6.4":[[3,9,[1364804314]]],"MAT.13.4":[[3,7,[2652470597]]],"MRK.2.11":[[10,15,[136302903]]],"MRK.6.28":[[27,11,[3325374318]]],"ACT.13.39":[[39,10,[1301772796]]],"LEV.27.3":[[3,2,[1157275457]]],"JDG.6.30":[[30,4,[1797921931]]],"JDG.19.4":[[3,15,[882208953]]],"1SA.10.26":[[25,12,[3803287908]]],"1SA.15.25":[[25,5,[1817076810]]],"1SA.28.13":[[12,12,[3944189839]]],"2SA.2.32":[[32,9,[891565890]]],"1KI.16.30":[[29,13,[3125355634]]],"1CH.21.5":[[5,8,[1347355105]]],"1CH.22.4":[[4,4,[2733852722]]],"2CH.30.19":[[19,5,[3282893467]]],"ACT.10.31":[[30,21,[3723139773,4245747918]]],"2CO.2.13":[[13,14,[3000119344]]],"1TH.2.12":[[12,6,[3004942478]]],"1SA.19.2":[[1,11,[815118324]]],"JOS.4.5":[[4,10,[2644901258]]],"PSA.42.6":[[6,1,[704073701,1051500663]]],"JOB.19.15":[[15,2,[3231626530]]],"ACT.2.11":[[11,4,[740131424,1217557381,1276654278,1575863388,2114420745]]],"JDG.19.13":[[13,2,[1934561771]]],"JDG.5.32":[[31,9,[3200193449]]],"1SA.20.43":[[42,22,[159244832,2926407470,3805765650]]],"2CO.13.13":[[12,5,[721666116,3256118507]]],"2CO.13.14":[[13,0,[3491352883]]],"3JN.1.15":[[16,0,[]]]};
+const vHash=s=>{let x=2166136261;for(const c of s.normalize('NFD').toLowerCase().replace(/[^a-z]/g,'').slice(0,24))x=Math.imul(x^c.charCodeAt(0),16777619)>>>0;return x};
+function interRows(src,text,ref){
+  const at=[0],all=[];src.forEach(w=>{all.push(...w);at.push(all.length)});
+  const n=Math.max(src.length,text.length),start=Array.from({length:n},(_,i)=>{
+    const t=text[i],r=DIVS[ref+'.'+(i+1)]?.find(([,,h])=>t?h.includes(vHash(t)):!h.length);
+    return r?Math.min(at[Math.min(r[0]-1,src.length)]+r[1]*2,all.length):at[Math.min(i,src.length)];
+  });
+  return start.map((a,i)=>all.slice(a,i+1<n?start[i+1]:all.length));
+}
 function interHTML(){
-  const heb=Canon.order[pos[0]]<39,ch=book.v[pos[1]-1]||[],st=!!mem.get('strong');
-  return Array.from({length:Math.max(ch.length,chapter.length)},(_,i)=>{
-    const w=ch[i]||[];let h='';
+  const heb=Canon.order[pos[0]]<39,st=!!mem.get('strong'),rows=interRows(book.v[pos[1]-1]||[],chapter,pos[0]+'.'+pos[1]);
+  return rows.map((w,i)=>{
+    let h='';if(!w.length&&!chapter[i])return'';
     for(let k=0;k<w.length;k+=2){const f=book.f[w[k]];h+=`<button class="w${f[5]?' x':''}" data-a="word" data-f="${w[k]}" data-g="${w[k+1]}">${st&&f[2]?`<small>${f[2]}</small>`:''}${pron()==='off'?'':`<i dir="ltr">${esc(latin(f))}</i>`}<b>${esc(f[0])}</b><span dir="ltr">${esc(book.g[w[k+1]])}</span></button>`}
     return`<section class="iv"><p><span class="v" role="button" tabindex="0" data-v="${i+1}"><sup>${i+1}</sup>${esc(chapter[i]||'')}</span></p>${h?`<div class="iw" lang="${heb?'he':'el'}" dir="${heb?'rtl':'ltr'}">${h}</div>`:''}</section>`;
   }).join('');
@@ -780,7 +792,7 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 let downloads=null;
 const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Conecte à internet, feche e abra de novo. Motivo: '+esc(window.OFFLINE.why||'desconhecido')+'.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p><p id="ustat" class="small soft" role="status">Versão ${VERSAO}.</p>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar agora</button>':'<button class="btn" data-a="fupd">Procurar atualização</button>'}</div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='26/12/2026, 5';
+const VERSAO='26/12/2026, 6';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}

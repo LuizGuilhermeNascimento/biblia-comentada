@@ -214,7 +214,7 @@ async function occDialog(k,n=30){
   dialog(`<header><h3><span class="orig sm" lang="${k[0]==='H'?'he':'el'}">${esc(x[0])}</span> ${esc(x[1])}</h3>${closeBtn}</header><p class="soft">Está em ${plural(o[0],'versículo','versículos')}.${o[0]>all.length?` A lista traz os ${all.length} primeiros.`:''}</p><div>${all.slice(0,n).map((r,i)=>`<button class="row" data-a="goto" data-r="${r.join('.')}"><span class="small soft">${esc(refLabel(r))}</span><p>${esc(t[i])}</p></button>`).join('')}</div>${n<all.length?`<button class="btn" data-a="occ" data-k="${k}" data-n="${n+40}">Mostrar mais</button>`:''}`);
   if(n>30)dlg.scrollTop=top;
 }
-const interBtn=()=>{const b=$('#inter');b.setAttribute('aria-checked',inter);b.querySelector('b').textContent=inter?'Ligado':'Desligado';$('#tools').classList.toggle('on',inter);$('#text').classList.toggle('inter',inter)};
+const interBtn=()=>{const b=$('#inter');b.setAttribute('aria-checked',inter);$('#tools').classList.toggle('on',inter);$('#text').classList.toggle('inter',inter)};
 const hlDoc=()=>data.hl.get(pos[0]+'-'+pos[1])?.v||{};
 function paint(){
   const h=hlDoc(),noted=new Set();
@@ -852,7 +852,7 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 let downloads=null;
 const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Conecte à internet, feche e abra de novo. Motivo: '+esc(window.OFFLINE.why||'desconhecido')+'.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p><p id="ustat" class="small soft" role="status">Versão ${VERSAO}.</p>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar agora</button>':'<button class="btn" data-a="fupd">Procurar atualização</button>'}</div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='27/12/2026, 2';
+const VERSAO='27/12/2026, 3';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}
@@ -998,7 +998,8 @@ const ACT={
 function toggleVerse(e){const v=+e.dataset.v;sheetChapter=false;sel.has(v)?sel.delete(v):sel.add(v);paint();drawSheet();if(sel.has(v)&&innerWidth<1000){const r=e.getBoundingClientRect(),lim=innerHeight*.46;if(r.top>lim)$('#main').scrollBy({top:r.top-lim*.5,behavior:'smooth'})}}
 document.addEventListener('click',ev=>{
   const t=ev.target.closest('[data-tab]'),a=ev.target.closest('[data-a]'),v=ev.target.closest('#text .v');
-  if(a?.closest('#menu .pop'))closeMenu();
+  // A chave do interlinear fecha o menu um instante depois, para dar tempo de ver ela mudar
+  if(a?.closest('#menu .pop'))a.id==='inter'?setTimeout(closeMenu,350):closeMenu();
   if(t){setTab(t.dataset.tab)}else if(a&&!a.disabled)ACT[a.dataset.a]?.(a);else if(v&&!String(getSelection()))toggleVerse(v);
 });
 document.addEventListener('keydown',ev=>{

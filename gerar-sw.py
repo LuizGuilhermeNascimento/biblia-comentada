@@ -4,7 +4,7 @@ root = pathlib.Path(__file__).parent
 skip = {'sw.js', 'gerar-sw.py', 'README.md', '.nojekyll'}
 # Só entra o que está no git: um arquivo ausente no site impediria o app de se guardar no aparelho
 tracked = subprocess.run(['git', 'ls-files'], cwd=root, capture_output=True, text=True, check=True).stdout.split('\n')
-files = sorted(f for f in tracked if f and not f.startswith(('inter/', 'cmp/')) and pathlib.Path(f).name not in skip and 'LICENSE' not in f)
+files = sorted(f for f in tracked if f and not f.startswith(('inter/', 'cmp/', 'servidor/')) and pathlib.Path(f).name not in skip and 'LICENSE' not in f)
 h = hashlib.sha256()
 for f in files:
     h.update(f.encode() + (root / f).read_bytes())

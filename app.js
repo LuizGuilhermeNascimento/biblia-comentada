@@ -69,10 +69,78 @@ async function connect(){
     const m=new Map(s.docs.map(x=>[x.id,x.data()]));
     for(const [p,q]of queue){const [a,b]=p.split('/');if(a===l)q.value?m.set(b,q.value):m.delete(b)}
     data[l]=m;
-    if(!s.metadata.fromCache){loaded.add(l);if(LISTS.every(x=>loaded.has(x))){clearTimeout(slow);banner('');homeNote()}}
+    if(!s.metadata.fromCache){loaded.add(l);if(LISTS.every(x=>loaded.has(x))){clearTimeout(slow);banner('');homeNote();syncNotas(true)}}
     changed(l);
   },e=>{clearTimeout(slow);banner('Perdi a conexão com as suas marcações. Feche e abra a página para tentar de novo.')});
 }
+
+// ---------- Notas no Notion ----------
+// Todas as notas, as escritas aqui e as que o Claude grava, ficam na base Notas da Bíblia do Notion.
+// O app fala com um servidor (servidor/notas.js) que guarda a chave do Notion. Aqui, as notas continuam
+// no aparelho, para funcionar sem internet; ao ter conexão, o app envia o que mudou e traz o que mudou lá.
+// Campos extras de cada nota: np, a página no Notion; pend, mudança que ainda não foi enviada.
+let sincr=null,sincEm=0,sincDe=0;
+const notaOk=x=>x&&typeof x.t==='string'&&x.t.trim()&&COUNTS[x.b]?.[x.c-1]&&Array.isArray(x.v)&&x.v.length&&x.v.every(v=>Number.isInteger(v)&&v>=1&&v<=COUNTS[x.b][x.c-1]);
+const serv=()=>{const u=mem.get('notasURL'),k=mem.get('notasChave');return u&&k?{u:u.replace(/\/+$/,''),k}:null};
+async function api(s,path,method='GET',body){
+  const r=await fetch(s.u+path,{method,headers:{'X-App-Key':s.k,...(body?{'Content-Type':'application/json'}:{})},body:body&&JSON.stringify(body),cache:'no-store'});
+  const j=await r.json().catch(()=>({}));
+  if(r.status===401)throw Error('a chave do app não confere com a do servidor');
+  if(!r.ok)throw Error(j.erro||'o servidor respondeu '+r.status);
+  return j;
+}
+const semTraco=s=>String(s||'').replace(/-/g,'');
+const envio=(id,n)=>({b:n.b,c:n.c,v:n.v,t:n.t,d:n.d,tr:n.tr||'blivre',src:n.src||'app',app:id,ref:versesLabel(n.b,n.c,n.v)});
+const igual=(a,b)=>a.t===b.t&&a.b===b.b&&a.c===b.c&&a.v.join()===b.v.join()&&(a.tr||'blivre')===(b.tr||'blivre');
+function syncNotas(agora){
+  const s=serv();
+  if(!OFF||!s||mode!=='on'||!loaded.has('notes'))return null;
+  if(sincr){if(agora)sincDe=1;return sincr}
+  if(!agora&&Date.now()-sincEm<60000)return null;
+  sincEm=Date.now();
+  return sincr=(async()=>{
+    let novas=0,aviso='';
+    try{
+      // 1. Apagadas aqui
+      const apagar=mem.get('notasApagar')||[];
+      while(apagar.length){await api(s,'/notas/'+apagar[0],'DELETE');apagar.shift();mem.set('notasApagar',apagar)}
+      // 2. Novas ou editadas aqui
+      for(const[id,n]of[...data.notes]){
+        if(n.np&&!n.pend)continue;
+        const r=n.np?await api(s,'/notas/'+n.np,'PATCH',envio(id,n)):await api(s,'/notas','POST',envio(id,n));
+        const cur=data.notes.get(id);
+        if(!cur)continue;
+        // Se a nota mudou enquanto era enviada, continua pendente
+        if(cur!==n)await put('notes',id,{...cur,np:r.id});else{const{pend,...x}=n;await put('notes',id,{...x,np:r.id})}
+      }
+      // 3. O que está no Notion
+      const{notas}=await api(s,'/notas'),por=new Map([...data.notes].filter(([,n])=>n.np).map(([id,n])=>[semTraco(n.np),id])),vistas=new Set();
+      for(const r of notas||[]){
+        vistas.add(semTraco(r.id));
+        const nota={b:r.b,c:r.c,v:r.v,t:String(r.t||'').trim(),d:r.d||Date.now(),tr:BUILTIN[r.tr]||data.trans.has(r.tr)?r.tr:'blivre',src:r.src==='claude'?'claude':'app',np:r.id};
+        if(!notaOk(nota))continue;
+        const id=por.get(semTraco(r.id)),cur=id&&data.notes.get(id);
+        if(!cur){await put('notes',r.app&&!data.notes.has(r.app)?r.app:'n-'+semTraco(r.id),nota);novas++}
+        else if(!cur.pend&&!igual(cur,nota))await put('notes',id,{...nota,d:cur.d});
+      }
+      // 4. Apagadas no Notion. Se sumiram muitas de uma vez, é mais provável um erro de configuração
+      const sumiu=[...data.notes].filter(([,n])=>n.np&&!n.pend&&!vistas.has(semTraco(n.np)));
+      const total=[...data.notes.values()].filter(n=>n.np).length;
+      if(sumiu.length>3&&sumiu.length>total/3)aviso=`O Notion não devolveu ${sumiu.length} notas que estão aqui. Não apaguei nenhuma: confira se a base certa está no servidor.`;
+      else for(const[id]of sumiu)await put('notes',id,null);
+      mem.set('notasSync',{em:Date.now(),erro:aviso});
+      if(novas)toast(novas===1?'1 nota nova do Notion':novas+' notas novas do Notion');
+    }catch(e){mem.set('notasSync',{...mem.get('notasSync'),erro:e instanceof TypeError?'sem conexão com o servidor':e.message})}
+    finally{sincr=null;if(tab==='ajustes')drawSettings();if(sincDe){sincDe=0;syncNotas(true)}}
+  })();
+}
+addEventListener('online',()=>syncNotas(true));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncNotas()});
+const notasHTML=()=>{
+  const s=mem.get('notasSync'),url=mem.get('notasURL')||'',tem=!!mem.get('notasChave'),pend=[...data.notes.values()].filter(n=>n.pend||!n.np).length;
+  const quando=s?.em?'Última sincronização: '+(x=>x==='agora'?x:'há '+x)(ago(s.em))+'.':'';
+  return`<div class="set"><h3>Notas no Notion</h3><p>Suas notas e as que você dita ao Claude ficam na base Notas da Bíblia do Notion. Aqui elas continuam disponíveis sem internet.</p><p class="small soft" role="status">${!url||!tem?'Ainda não ligado ao servidor.':s?.erro?esc(s.erro):quando} ${url&&tem&&pend?plural(pend,'nota esperando envio.','notas esperando envio.'):''}</p><label class="f">Endereço do servidor<input id="nurl" type="text" placeholder="https://biblia-notas.….workers.dev" value="${esc(url)}" autocomplete="off" autocapitalize="off" spellcheck="false"></label><label class="f">Chave do app<input id="nchave" type="password" placeholder="${tem?'Guardada. Escreva outra para trocar':'A mesma chave do servidor'}" autocomplete="off" autocapitalize="off" spellcheck="false"></label><div class="acts"><button class="btn main" data-a="ncfg">Salvar</button><button class="btn" data-a="nsync">Sincronizar agora</button><button class="btn" data-a="ngera">Gerar chave</button></div><p class="small soft">A chave fica só neste aparelho e no servidor.</p></div>`;
+};
 
 // ---------- Texto bíblico ----------
 const cache=new Map();
@@ -853,7 +921,7 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 let downloads=null;
 const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Conecte à internet, feche e abra de novo. Motivo: '+esc(window.OFFLINE.why||'desconhecido')+'.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p><p id="ustat" class="small soft" role="status">Versão ${VERSAO}.</p>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar agora</button>':'<button class="btn" data-a="fupd">Procurar atualização</button>'}</div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='27/12/2026, 5';
+const VERSAO='27/12/2026, 6';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}
@@ -873,6 +941,7 @@ function drawSettings(){
   <div class="set"><h3>Interlinear</h3><p>No botão de ferramentas, no topo da leitura, ligue o <b>Interlinear</b> para ver o hebraico e o grego com a tradução de cada palavra. Toque em uma palavra para ver a gramática e onde mais ela aparece.</p><p><b>Escrita em letras latinas</b></p>${pronSeg()}${[['strong','Número de Strong',!!mem.get('strong')]].map(([k,n,on])=>`<button class="opt" data-a="iopt" data-k="${k}" data-v="${on?0:1}" aria-pressed="${on}"><span>${n}</span><b style="color:var(--${on?'key':'soft'})">${on?'Mostrando':'Oculto'}</b></button>`).join('')}${OFF?`<p id="istat" class="soft" role="status">${saved()?'O interlinear e a comparação estão guardados neste aparelho.':'Cada livro que você abrir no interlinear ou em Comparar fica guardado. Para ter todos sem internet, baixe agora (cerca de 12 MB).'}</p><button class="btn" data-a="idown">${saved()?'Baixar de novo':'Baixar para usar sem internet'}</button>`:''}</div>
   <div class="set"><h3>Aparência</h3><div class="seg">${[["dark","Escura"],["light","Clara"],["auto","Do aparelho"]].map(([k,n])=>`<button data-a="theme" data-t="${k}" aria-pressed="${(mem.get("theme")||"dark")===k}">${n}</button>`).join("")}</div></div>
   <div class="set"><h3>Tradução</h3>${transList(true)}<button class="btn" data-a="addbible">Importar outra tradução</button><p class="small soft">Aceita JSON com 66 livros ou Zefania XML. O arquivo fica só ${OFF?'neste aparelho':'na sua conta'}.</p></div>
+  ${OFF?notasHTML():''}
   ${OFF?offlineHTML():`<div class="set"><h3>Colocar na Tela de Início do iPhone</h3><ol><li>Abra o link deste app no Safari e entre na sua conta do Claude.</li><li>Toque em Compartilhar e depois em Adicionar à Tela de Início.</li><li>Deixe ligada a opção Abrir como App, se ela aparecer, e toque em Adicionar.</li></ol><claude-share></claude-share><p class="small soft">O app precisa de internet para abrir.</p></div>`}
   <div class="set"><h3>Cópia de segurança</h3><div class="acts"><button class="btn" data-a="backup" ${downloads?'':'hidden'}>Baixar cópia</button><button class="btn" data-a="restore">Restaurar cópia</button></div><p class="small soft">Inclui destaques, notas e livros. Restaurar acrescenta ao que já existe e atualiza os resumos dos livros, sem apagar nada.</p></div>
   <div class="set"><h3>O que as marcas significam</h3><p><span class="v d">Texto azul com balão</span> quer dizer que algum livro seu discute o versículo.</p><p><span class="v c">Balão cinza</span> quer dizer que o versículo só foi citado, ou que o livro ainda está sem resumos.</p><p><span class="v"><i class="n"></i>Um ponto</span> ao lado do número quer dizer que você tem uma nota ali.</p></div>
@@ -962,9 +1031,12 @@ const ACT={
     const id=e.dataset.id,n=id&&data.notes.get(id);
     noteDialog(n?{id,...n}:{b:pos[0],c:pos[1],v:[...sel].sort((a,b)=>a-b),t:''});
   },
-  nsave(){const t=$('#ntext').value.trim();if(!t){$('#ntext').focus();return}const{id,b,c,v}=draft;put('notes',id||uid(),{b,c,v,t,d:Date.now(),tr:draft.tr||trans});dlg.close()},
-  ndel(){put('notes',draft.id,null);dlg.close();toast('Anotação apagada')},
+  nsave(){const t=$('#ntext').value.trim();if(!t){$('#ntext').focus();return}const{id,b,c,v}=draft,old=id&&data.notes.get(id);put('notes',id||uid(),{b,c,v,t,d:Date.now(),tr:draft.tr||trans,...(old?.np?{np:old.np}:{}),...(old?.src?{src:old.src}:{}),pend:1});dlg.close();syncNotas(true)},
+  ndel(){const np=data.notes.get(draft.id)?.np;if(np){const a=mem.get('notasApagar')||[];a.push(np);mem.set('notasApagar',a)}put('notes',draft.id,null);dlg.close();toast('Anotação apagada');syncNotas(true)},
   dclose:()=>dlg.close(),
+  ncfg(){const u=$('#nurl').value.trim().replace(/\/+$/,''),k=$('#nchave').value.trim();if(u&&!/^https:\/\/[^\s/]+/.test(u)){toast('O endereço precisa começar com https://');return}mem.set('notasURL',u);if(k)mem.set('notasChave',k);drawSettings();syncNotas(true)},
+  nsync:()=>{if(!serv()){toast('Preencha o endereço e a chave primeiro.');return}syncNotas(true)},
+  async ngera(){const k=[...crypto.getRandomValues(new Uint8Array(24))].map(b=>b.toString(16).padStart(2,'0')).join(''),e=$('#nchave');e.type='text';e.value=k;try{await navigator.clipboard.writeText(k);toast('Chave copiada. Cole no servidor e toque em Salvar.',7000)}catch{toast('Copie a chave do campo, cole no servidor e toque em Salvar.',7000)}},
   pbook(e){const b=e.dataset.b;if(COUNTS[b].length===1){dlg.close();goRef([b,1,0]);return}dialog(`<header><h3>${Canon.name(b)}</h3><button class="btn" data-a="pick">Voltar</button></header><div class="grid">${COUNTS[b].map((_,i)=>`<button data-a="goto" data-r="${b}.${i+1}.0">${i+1}</button>`).join('')}</div>`)},
   goto(e){if(dlg.open)dlg.close();goRef(toRef(e.dataset.r))},words,
   kind(e){kind=e.dataset.k;drawMarks()},filter(e){filter=e.dataset.c;drawMarks()},

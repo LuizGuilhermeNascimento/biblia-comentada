@@ -10,9 +10,19 @@ Leitor pessoal da Bíblia para iPhone que funciona sem internet, com destaques, 
 
 ## Dados
 
-Destaques, notas e livros ficam no IndexedDB do aparelho e não são enviados para nenhum servidor. Apagar o app apaga os dados. Use Ajustes, Baixar cópia para guardar um arquivo.
+Destaques, notas e livros ficam no IndexedDB do aparelho. Só as notas vão também para o Notion, quando o servidor está configurado. Apagar o app apaga os dados. Use Ajustes, Baixar cópia para guardar um arquivo.
 
 Os resumos dos livros são gerados em outro app e chegam aqui por Restaurar cópia.
+
+### Notas no Notion
+
+As notas, as escritas no app e as que o Luiz dita ao Claude, ficam na base Notas da Bíblia do Notion. O app guarda uma cópia no aparelho para funcionar sem internet e, quando tem conexão, envia o que mudou aqui e traz o que mudou lá (novas, editadas e apagadas).
+
+O app não fala direto com o Notion, que não aceita pedidos de páginas web e exige uma chave secreta. Quem fala é um Cloudflare Worker (`servidor/notas.js`), que guarda a chave do Notion e só atende quem manda a chave do app. Em Ajustes, Notas no Notion, ficam o endereço do Worker e a chave do app.
+
+Variáveis do Worker: `NOTION_TOKEN` e `APP_KEY` (segredos), `DATABASE_ID` e `ALLOWED_ORIGIN`. Os valores fixos estão em `servidor/wrangler.toml`.
+
+Na base, cada nota tem Referência, Texto, Livro (código do app, como `JHN`), Capítulo, Versículos (`16,17` ou `16-18`), Data, Origem (App ou Claude), Tradução e ID no app.
 
 ## Estrutura
 
@@ -24,6 +34,7 @@ Os resumos dos livros são gerados em outro app e chegam aqui por Restaurar cóp
 | `sw.js` | Guarda os arquivos para uso sem internet |
 | `biblia/`, `kjv/` | Textos da Bíblia Livre e da King James Version, um arquivo por livro |
 | `inter/` | Interlinear, com um arquivo por livro (`gen.json`), dicionário (`lex-*.json`) e ocorrências (`oc-*.json`) |
+| `servidor/` | Worker que liga o app à base de notas do Notion |
 | `gerar-sw.py` | Atualiza a lista de arquivos e a versão do `sw.js` |
 
 Depois de mudar qualquer arquivo, rode o comando abaixo. Sem isso, o iPhone continua com a versão antiga.

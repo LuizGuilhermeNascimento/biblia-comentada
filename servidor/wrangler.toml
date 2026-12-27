@@ -1,0 +1,10 @@
+# Só é preciso se o deploy for pelo terminal (npx wrangler deploy).
+# Pelo painel da Cloudflare, basta colar notas.js e criar as variáveis.
+name = "biblia-notas"
+main = "notas.js"
+compatibility_date = "2026-12-01"
+
+[vars]
+ALLOWED_ORIGIN = "https://luizguilhermenascimento.github.io"
+DATABASE_ID = "44318026de4b81e590b4f998d7d3535c"
+# Segredos (não ficam aqui): npx wrangler secret put NOTION_TOKEN e npx wrangler secret put APP_KEY

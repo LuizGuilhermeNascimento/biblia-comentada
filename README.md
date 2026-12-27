@@ -14,6 +14,24 @@ Destaques, notas e livros ficam no IndexedDB do aparelho e não são enviados pa
 
 Os resumos dos livros são gerados em outro app e chegam aqui por Restaurar cópia.
 
+### Notas do Claude
+
+O Claude grava em `notas.json` as notas que você dita por voz. Ao abrir com internet, o app busca o arquivo e copia cada nota nova para o aparelho. Depois disso ela é uma nota comum: aparece sem internet, entra na cópia de segurança e pode ser editada ou apagada. Uma nota apagada ou editada no aparelho não volta nem é sobrescrita.
+
+Com repositório e token preenchidos em Ajustes, o arquivo vem de um repositório privado (token do GitHub com acesso só de leitura ao conteúdo desse repositório). Sem eles, vem do `notas.json` deste site, que é público.
+
+```json
+{
+  "app": "biblia-comentada-notas",
+  "v": 1,
+  "notas": {
+    "jhn-3-16-1": { "b": "JHN", "c": 3, "v": [16], "t": "Texto da nota", "d": 1798412400000, "tr": "blivre" }
+  }
+}
+```
+
+`b` é o código do livro (como em `nucleo.js`), `c` o capítulo, `v` os versículos, `t` o texto, `d` a data em milissegundos e `tr` a tradução. Para corrigir uma nota, mude o texto e aumente `d`.
+
 ## Estrutura
 
 | Arquivo | Função |

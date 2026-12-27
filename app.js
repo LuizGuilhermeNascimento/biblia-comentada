@@ -69,10 +69,55 @@ async function connect(){
     const m=new Map(s.docs.map(x=>[x.id,x.data()]));
     for(const [p,q]of queue){const [a,b]=p.split('/');if(a===l)q.value?m.set(b,q.value):m.delete(b)}
     data[l]=m;
-    if(!s.metadata.fromCache){loaded.add(l);if(LISTS.every(x=>loaded.has(x))){clearTimeout(slow);banner('');homeNote()}}
+    if(!s.metadata.fromCache){loaded.add(l);if(LISTS.every(x=>loaded.has(x))){clearTimeout(slow);banner('');homeNote();syncNotas(true)}}
     changed(l);
   },e=>{clearTimeout(slow);banner('Perdi a conexão com as suas marcações. Feche e abra a página para tentar de novo.')});
 }
+
+// ---------- Notas gravadas pelo Claude ----------
+// O Claude grava num arquivo notas.json as notas que o Luiz dita. O app busca o arquivo quando
+// tem internet e copia cada nota nova para o aparelho, onde ela vira uma nota comum: aparece
+// sem internet, entra na cópia de segurança e pode ser editada ou apagada aqui.
+// Com repositório e token em Ajustes, o arquivo vem de um repositório privado; sem eles, do próprio site.
+let notasBusca=null,notasEm=0;
+const notaOk=x=>x&&typeof x.t==='string'&&x.t.trim()&&COUNTS[x.b]?.[x.c-1]&&Array.isArray(x.v)&&x.v.length&&x.v.every(v=>Number.isInteger(v)&&v>=1&&v<=COUNTS[x.b][x.c-1]);
+async function lerNotas(){
+  const repo=mem.get('notasRepo'),token=mem.get('notasToken');
+  const r=repo&&token
+    ?await fetch('https://api.github.com/repos/'+repo.split('/').map(encodeURIComponent).join('/')+'/contents/notas.json',{headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github.raw+json'},cache:'no-store'})
+    :await fetch('notas.json',{cache:'no-store'});
+  if(r.status===404)return null;
+  if(r.status===401||r.status===403)throw Error('o token não abriu o repositório');
+  if(!r.ok)throw Error('o GitHub respondeu '+r.status);
+  return r.json();
+}
+function syncNotas(agora){
+  if(!OFF||mode!=='on'||!loaded.has('notes')||notasBusca)return notasBusca;
+  if(!agora&&Date.now()-notasEm<60000)return null;
+  notasEm=Date.now();
+  return notasBusca=(async()=>{
+    try{
+      const j=await lerNotas(),vistas=mem.get('notasVistas')||{};let novas=0;
+      for(const[id,x]of Object.entries(j?.notas||{})){
+        if(!notaOk(x))continue;
+        const key='c-'+id,cur=data.notes.get(key),d=+x.d||Date.now(),nota={b:x.b,c:x.c,v:[...x.v].sort((a,b)=>a-b),t:x.t.trim(),d,tr:BUILTIN[x.tr]?x.tr:'blivre',src:'claude'};
+        // Nota que o Luiz apagou ou editou no aparelho não volta nem é sobrescrita
+        if(!(id in vistas)){if(!cur){await put('notes',key,nota);novas++}}
+        else if(d>vistas[id]&&cur?.src==='claude'&&cur.d===vistas[id]){await put('notes',key,nota);novas++}
+        if(!(id in vistas)||d>vistas[id])vistas[id]=d;
+      }
+      mem.set('notasVistas',vistas);mem.set('notasSync',{em:Date.now(),erro:''});
+      if(novas)toast(novas===1?'1 nota nova do Claude':novas+' notas novas do Claude');
+    }catch(e){mem.set('notasSync',{...mem.get('notasSync'),erro:e instanceof TypeError?'sem conexão':e.message})}
+    finally{notasBusca=null;if(tab==='ajustes')drawSettings()}
+  })();
+}
+addEventListener('online',()=>syncNotas(true));
+document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncNotas()});
+const notasHTML=()=>{
+  const s=mem.get('notasSync'),repo=mem.get('notasRepo')||'',tem=!!mem.get('notasToken');
+  return`<div class="set"><h3>Notas do Claude</h3><p>Dite ao Claude um versículo ou uma história e o que quer anotar. A nota aparece aqui na próxima vez que você abrir o app com internet.</p><p class="small soft" role="status">${s?.erro?'A última busca falhou: '+esc(s.erro)+'.':s?.em?'Última busca: '+(x=>x==='agora'?x:'há '+x)(ago(s.em))+'.':'Ainda não busquei.'} ${repo&&tem?'Lendo do repositório privado '+esc(repo)+'.':'Lendo do arquivo notas.json do site, que é público.'}</p><label class="f">Repositório privado das notas<input id="nrepo" type="text" placeholder="usuario/repositorio" value="${esc(repo)}" autocomplete="off" autocapitalize="off" spellcheck="false"></label><label class="f">Token do GitHub, só leitura<input id="ntoken" type="password" placeholder="${tem?'Guardado. Escreva outro para trocar':'github_pat_…'}" autocomplete="off"></label><div class="acts"><button class="btn" data-a="ncfg">Salvar</button><button class="btn" data-a="nbusca">Buscar agora</button>${tem?'<button class="btn bad" data-a="nlimpa">Apagar token</button>':''}</div><p class="small soft">O token fica só neste aparelho.</p></div>`;
+};
 
 // ---------- Texto bíblico ----------
 const cache=new Map();
@@ -853,7 +898,7 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 let downloads=null;
 const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Conecte à internet, feche e abra de novo. Motivo: '+esc(window.OFFLINE.why||'desconhecido')+'.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p><p id="ustat" class="small soft" role="status">Versão ${VERSAO}.</p>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar agora</button>':'<button class="btn" data-a="fupd">Procurar atualização</button>'}</div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='27/12/2026, 5';
+const VERSAO='27/12/2026, 6';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}
@@ -873,6 +918,7 @@ function drawSettings(){
   <div class="set"><h3>Interlinear</h3><p>No botão de ferramentas, no topo da leitura, ligue o <b>Interlinear</b> para ver o hebraico e o grego com a tradução de cada palavra. Toque em uma palavra para ver a gramática e onde mais ela aparece.</p><p><b>Escrita em letras latinas</b></p>${pronSeg()}${[['strong','Número de Strong',!!mem.get('strong')]].map(([k,n,on])=>`<button class="opt" data-a="iopt" data-k="${k}" data-v="${on?0:1}" aria-pressed="${on}"><span>${n}</span><b style="color:var(--${on?'key':'soft'})">${on?'Mostrando':'Oculto'}</b></button>`).join('')}${OFF?`<p id="istat" class="soft" role="status">${saved()?'O interlinear e a comparação estão guardados neste aparelho.':'Cada livro que você abrir no interlinear ou em Comparar fica guardado. Para ter todos sem internet, baixe agora (cerca de 12 MB).'}</p><button class="btn" data-a="idown">${saved()?'Baixar de novo':'Baixar para usar sem internet'}</button>`:''}</div>
   <div class="set"><h3>Aparência</h3><div class="seg">${[["dark","Escura"],["light","Clara"],["auto","Do aparelho"]].map(([k,n])=>`<button data-a="theme" data-t="${k}" aria-pressed="${(mem.get("theme")||"dark")===k}">${n}</button>`).join("")}</div></div>
   <div class="set"><h3>Tradução</h3>${transList(true)}<button class="btn" data-a="addbible">Importar outra tradução</button><p class="small soft">Aceita JSON com 66 livros ou Zefania XML. O arquivo fica só ${OFF?'neste aparelho':'na sua conta'}.</p></div>
+  ${OFF?notasHTML():''}
   ${OFF?offlineHTML():`<div class="set"><h3>Colocar na Tela de Início do iPhone</h3><ol><li>Abra o link deste app no Safari e entre na sua conta do Claude.</li><li>Toque em Compartilhar e depois em Adicionar à Tela de Início.</li><li>Deixe ligada a opção Abrir como App, se ela aparecer, e toque em Adicionar.</li></ol><claude-share></claude-share><p class="small soft">O app precisa de internet para abrir.</p></div>`}
   <div class="set"><h3>Cópia de segurança</h3><div class="acts"><button class="btn" data-a="backup" ${downloads?'':'hidden'}>Baixar cópia</button><button class="btn" data-a="restore">Restaurar cópia</button></div><p class="small soft">Inclui destaques, notas e livros. Restaurar acrescenta ao que já existe e atualiza os resumos dos livros, sem apagar nada.</p></div>
   <div class="set"><h3>O que as marcas significam</h3><p><span class="v d">Texto azul com balão</span> quer dizer que algum livro seu discute o versículo.</p><p><span class="v c">Balão cinza</span> quer dizer que o versículo só foi citado, ou que o livro ainda está sem resumos.</p><p><span class="v"><i class="n"></i>Um ponto</span> ao lado do número quer dizer que você tem uma nota ali.</p></div>
@@ -965,6 +1011,8 @@ const ACT={
   nsave(){const t=$('#ntext').value.trim();if(!t){$('#ntext').focus();return}const{id,b,c,v}=draft;put('notes',id||uid(),{b,c,v,t,d:Date.now(),tr:draft.tr||trans});dlg.close()},
   ndel(){put('notes',draft.id,null);dlg.close();toast('Anotação apagada')},
   dclose:()=>dlg.close(),
+  ncfg(){const r=$('#nrepo').value.trim().replace(/^https:\/\/github\.com\//,'').replace(/\/$/,''),t=$('#ntoken').value.trim();if(r&&!/^[\w.-]+\/[\w.-]+$/.test(r)){toast('Escreva o repositório como usuario/repositorio.');return}mem.set('notasRepo',r);if(t)mem.set('notasToken',t);drawSettings();syncNotas(true)},
+  nbusca:()=>syncNotas(true),nlimpa(){localStorage.removeItem('bc.notasToken');drawSettings();toast('Token apagado')},
   pbook(e){const b=e.dataset.b;if(COUNTS[b].length===1){dlg.close();goRef([b,1,0]);return}dialog(`<header><h3>${Canon.name(b)}</h3><button class="btn" data-a="pick">Voltar</button></header><div class="grid">${COUNTS[b].map((_,i)=>`<button data-a="goto" data-r="${b}.${i+1}.0">${i+1}</button>`).join('')}</div>`)},
   goto(e){if(dlg.open)dlg.close();goRef(toRef(e.dataset.r))},words,
   kind(e){kind=e.dataset.k;drawMarks()},filter(e){filter=e.dataset.c;drawMarks()},

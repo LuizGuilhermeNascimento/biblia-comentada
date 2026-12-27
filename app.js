@@ -74,49 +74,72 @@ async function connect(){
   },e=>{clearTimeout(slow);banner('Perdi a conexão com as suas marcações. Feche e abra a página para tentar de novo.')});
 }
 
-// ---------- Notas gravadas pelo Claude ----------
-// O Claude grava num arquivo notas.json as notas que o Luiz dita. O app busca o arquivo quando
-// tem internet e copia cada nota nova para o aparelho, onde ela vira uma nota comum: aparece
-// sem internet, entra na cópia de segurança e pode ser editada ou apagada aqui.
-// Com repositório e token em Ajustes, o arquivo vem de um repositório privado; sem eles, do próprio site.
-let notasBusca=null,notasEm=0;
+// ---------- Notas no Notion ----------
+// Todas as notas, as escritas aqui e as que o Claude grava, ficam na base Notas da Bíblia do Notion.
+// O app fala com um servidor (servidor/notas.js) que guarda a chave do Notion. Aqui, as notas continuam
+// no aparelho, para funcionar sem internet; ao ter conexão, o app envia o que mudou e traz o que mudou lá.
+// Campos extras de cada nota: np, a página no Notion; pend, mudança que ainda não foi enviada.
+let sincr=null,sincEm=0,sincDe=0;
 const notaOk=x=>x&&typeof x.t==='string'&&x.t.trim()&&COUNTS[x.b]?.[x.c-1]&&Array.isArray(x.v)&&x.v.length&&x.v.every(v=>Number.isInteger(v)&&v>=1&&v<=COUNTS[x.b][x.c-1]);
-async function lerNotas(){
-  const repo=mem.get('notasRepo'),token=mem.get('notasToken');
-  const r=repo&&token
-    ?await fetch('https://api.github.com/repos/'+repo.split('/').map(encodeURIComponent).join('/')+'/contents/notas.json',{headers:{Authorization:'Bearer '+token,Accept:'application/vnd.github.raw+json'},cache:'no-store'})
-    :await fetch('notas.json',{cache:'no-store'});
-  if(r.status===404)return null;
-  if(r.status===401||r.status===403)throw Error('o token não abriu o repositório');
-  if(!r.ok)throw Error('o GitHub respondeu '+r.status);
-  return r.json();
+const serv=()=>{const u=mem.get('notasURL'),k=mem.get('notasChave');return u&&k?{u:u.replace(/\/+$/,''),k}:null};
+async function api(s,path,method='GET',body){
+  const r=await fetch(s.u+path,{method,headers:{'X-App-Key':s.k,...(body?{'Content-Type':'application/json'}:{})},body:body&&JSON.stringify(body),cache:'no-store'});
+  const j=await r.json().catch(()=>({}));
+  if(r.status===401)throw Error('a chave do app não confere com a do servidor');
+  if(!r.ok)throw Error(j.erro||'o servidor respondeu '+r.status);
+  return j;
 }
+const semTraco=s=>String(s||'').replace(/-/g,'');
+const envio=(id,n)=>({b:n.b,c:n.c,v:n.v,t:n.t,d:n.d,tr:n.tr||'blivre',src:n.src||'app',app:id,ref:versesLabel(n.b,n.c,n.v)});
+const igual=(a,b)=>a.t===b.t&&a.b===b.b&&a.c===b.c&&a.v.join()===b.v.join()&&(a.tr||'blivre')===(b.tr||'blivre');
 function syncNotas(agora){
-  if(!OFF||mode!=='on'||!loaded.has('notes')||notasBusca)return notasBusca;
-  if(!agora&&Date.now()-notasEm<60000)return null;
-  notasEm=Date.now();
-  return notasBusca=(async()=>{
+  const s=serv();
+  if(!OFF||!s||mode!=='on'||!loaded.has('notes'))return null;
+  if(sincr){if(agora)sincDe=1;return sincr}
+  if(!agora&&Date.now()-sincEm<60000)return null;
+  sincEm=Date.now();
+  return sincr=(async()=>{
+    let novas=0,aviso='';
     try{
-      const j=await lerNotas(),vistas=mem.get('notasVistas')||{};let novas=0;
-      for(const[id,x]of Object.entries(j?.notas||{})){
-        if(!notaOk(x))continue;
-        const key='c-'+id,cur=data.notes.get(key),d=+x.d||Date.now(),nota={b:x.b,c:x.c,v:[...x.v].sort((a,b)=>a-b),t:x.t.trim(),d,tr:BUILTIN[x.tr]?x.tr:'blivre',src:'claude'};
-        // Nota que o Luiz apagou ou editou no aparelho não volta nem é sobrescrita
-        if(!(id in vistas)){if(!cur){await put('notes',key,nota);novas++}}
-        else if(d>vistas[id]&&cur?.src==='claude'&&cur.d===vistas[id]){await put('notes',key,nota);novas++}
-        if(!(id in vistas)||d>vistas[id])vistas[id]=d;
+      // 1. Apagadas aqui
+      const apagar=mem.get('notasApagar')||[];
+      while(apagar.length){await api(s,'/notas/'+apagar[0],'DELETE');apagar.shift();mem.set('notasApagar',apagar)}
+      // 2. Novas ou editadas aqui
+      for(const[id,n]of[...data.notes]){
+        if(n.np&&!n.pend)continue;
+        const r=n.np?await api(s,'/notas/'+n.np,'PATCH',envio(id,n)):await api(s,'/notas','POST',envio(id,n));
+        const cur=data.notes.get(id);
+        if(!cur)continue;
+        // Se a nota mudou enquanto era enviada, continua pendente
+        if(cur!==n)await put('notes',id,{...cur,np:r.id});else{const{pend,...x}=n;await put('notes',id,{...x,np:r.id})}
       }
-      mem.set('notasVistas',vistas);mem.set('notasSync',{em:Date.now(),erro:''});
-      if(novas)toast(novas===1?'1 nota nova do Claude':novas+' notas novas do Claude');
-    }catch(e){mem.set('notasSync',{...mem.get('notasSync'),erro:e instanceof TypeError?'sem conexão':e.message})}
-    finally{notasBusca=null;if(tab==='ajustes')drawSettings()}
+      // 3. O que está no Notion
+      const{notas}=await api(s,'/notas'),por=new Map([...data.notes].filter(([,n])=>n.np).map(([id,n])=>[semTraco(n.np),id])),vistas=new Set();
+      for(const r of notas||[]){
+        vistas.add(semTraco(r.id));
+        const nota={b:r.b,c:r.c,v:r.v,t:String(r.t||'').trim(),d:r.d||Date.now(),tr:BUILTIN[r.tr]||data.trans.has(r.tr)?r.tr:'blivre',src:r.src==='claude'?'claude':'app',np:r.id};
+        if(!notaOk(nota))continue;
+        const id=por.get(semTraco(r.id)),cur=id&&data.notes.get(id);
+        if(!cur){await put('notes',r.app&&!data.notes.has(r.app)?r.app:'n-'+semTraco(r.id),nota);novas++}
+        else if(!cur.pend&&!igual(cur,nota))await put('notes',id,{...nota,d:cur.d});
+      }
+      // 4. Apagadas no Notion. Se sumiram muitas de uma vez, é mais provável um erro de configuração
+      const sumiu=[...data.notes].filter(([,n])=>n.np&&!n.pend&&!vistas.has(semTraco(n.np)));
+      const total=[...data.notes.values()].filter(n=>n.np).length;
+      if(sumiu.length>3&&sumiu.length>total/3)aviso=`O Notion não devolveu ${sumiu.length} notas que estão aqui. Não apaguei nenhuma: confira se a base certa está no servidor.`;
+      else for(const[id]of sumiu)await put('notes',id,null);
+      mem.set('notasSync',{em:Date.now(),erro:aviso});
+      if(novas)toast(novas===1?'1 nota nova do Notion':novas+' notas novas do Notion');
+    }catch(e){mem.set('notasSync',{...mem.get('notasSync'),erro:e instanceof TypeError?'sem conexão com o servidor':e.message})}
+    finally{sincr=null;if(tab==='ajustes')drawSettings();if(sincDe){sincDe=0;syncNotas(true)}}
   })();
 }
 addEventListener('online',()=>syncNotas(true));
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncNotas()});
 const notasHTML=()=>{
-  const s=mem.get('notasSync'),repo=mem.get('notasRepo')||'',tem=!!mem.get('notasToken');
-  return`<div class="set"><h3>Notas do Claude</h3><p>Dite ao Claude um versículo ou uma história e o que quer anotar. A nota aparece aqui na próxima vez que você abrir o app com internet.</p><p class="small soft" role="status">${s?.erro?'A última busca falhou: '+esc(s.erro)+'.':s?.em?'Última busca: '+(x=>x==='agora'?x:'há '+x)(ago(s.em))+'.':'Ainda não busquei.'} ${repo&&tem?'Lendo do repositório privado '+esc(repo)+'.':'Lendo do arquivo notas.json do site, que é público.'}</p><label class="f">Repositório privado das notas<input id="nrepo" type="text" placeholder="usuario/repositorio" value="${esc(repo)}" autocomplete="off" autocapitalize="off" spellcheck="false"></label><label class="f">Token do GitHub, só leitura<input id="ntoken" type="password" placeholder="${tem?'Guardado. Escreva outro para trocar':'github_pat_…'}" autocomplete="off"></label><div class="acts"><button class="btn" data-a="ncfg">Salvar</button><button class="btn" data-a="nbusca">Buscar agora</button>${tem?'<button class="btn bad" data-a="nlimpa">Apagar token</button>':''}</div><p class="small soft">O token fica só neste aparelho.</p></div>`;
+  const s=mem.get('notasSync'),url=mem.get('notasURL')||'',tem=!!mem.get('notasChave'),pend=[...data.notes.values()].filter(n=>n.pend||!n.np).length;
+  const quando=s?.em?'Última sincronização: '+(x=>x==='agora'?x:'há '+x)(ago(s.em))+'.':'';
+  return`<div class="set"><h3>Notas no Notion</h3><p>Suas notas e as que você dita ao Claude ficam na base Notas da Bíblia do Notion. Aqui elas continuam disponíveis sem internet.</p><p class="small soft" role="status">${!url||!tem?'Ainda não ligado ao servidor.':s?.erro?esc(s.erro):quando} ${url&&tem&&pend?plural(pend,'nota esperando envio.','notas esperando envio.'):''}</p><label class="f">Endereço do servidor<input id="nurl" type="text" placeholder="https://biblia-notas.….workers.dev" value="${esc(url)}" autocomplete="off" autocapitalize="off" spellcheck="false"></label><label class="f">Chave do app<input id="nchave" type="password" placeholder="${tem?'Guardada. Escreva outra para trocar':'A mesma chave do servidor'}" autocomplete="off" autocapitalize="off" spellcheck="false"></label><div class="acts"><button class="btn main" data-a="ncfg">Salvar</button><button class="btn" data-a="nsync">Sincronizar agora</button><button class="btn" data-a="ngera">Gerar chave</button></div><p class="small soft">A chave fica só neste aparelho e no servidor.</p></div>`;
 };
 
 // ---------- Texto bíblico ----------
@@ -1008,11 +1031,12 @@ const ACT={
     const id=e.dataset.id,n=id&&data.notes.get(id);
     noteDialog(n?{id,...n}:{b:pos[0],c:pos[1],v:[...sel].sort((a,b)=>a-b),t:''});
   },
-  nsave(){const t=$('#ntext').value.trim();if(!t){$('#ntext').focus();return}const{id,b,c,v}=draft;put('notes',id||uid(),{b,c,v,t,d:Date.now(),tr:draft.tr||trans});dlg.close()},
-  ndel(){put('notes',draft.id,null);dlg.close();toast('Anotação apagada')},
+  nsave(){const t=$('#ntext').value.trim();if(!t){$('#ntext').focus();return}const{id,b,c,v}=draft,old=id&&data.notes.get(id);put('notes',id||uid(),{b,c,v,t,d:Date.now(),tr:draft.tr||trans,...(old?.np?{np:old.np}:{}),...(old?.src?{src:old.src}:{}),pend:1});dlg.close();syncNotas(true)},
+  ndel(){const np=data.notes.get(draft.id)?.np;if(np){const a=mem.get('notasApagar')||[];a.push(np);mem.set('notasApagar',a)}put('notes',draft.id,null);dlg.close();toast('Anotação apagada');syncNotas(true)},
   dclose:()=>dlg.close(),
-  ncfg(){const r=$('#nrepo').value.trim().replace(/^https:\/\/github\.com\//,'').replace(/\/$/,''),t=$('#ntoken').value.trim();if(r&&!/^[\w.-]+\/[\w.-]+$/.test(r)){toast('Escreva o repositório como usuario/repositorio.');return}mem.set('notasRepo',r);if(t)mem.set('notasToken',t);drawSettings();syncNotas(true)},
-  nbusca:()=>syncNotas(true),nlimpa(){localStorage.removeItem('bc.notasToken');drawSettings();toast('Token apagado')},
+  ncfg(){const u=$('#nurl').value.trim().replace(/\/+$/,''),k=$('#nchave').value.trim();if(u&&!/^https:\/\/[^\s/]+/.test(u)){toast('O endereço precisa começar com https://');return}mem.set('notasURL',u);if(k)mem.set('notasChave',k);drawSettings();syncNotas(true)},
+  nsync:()=>{if(!serv()){toast('Preencha o endereço e a chave primeiro.');return}syncNotas(true)},
+  async ngera(){const k=[...crypto.getRandomValues(new Uint8Array(24))].map(b=>b.toString(16).padStart(2,'0')).join(''),e=$('#nchave');e.type='text';e.value=k;try{await navigator.clipboard.writeText(k);toast('Chave copiada. Cole no servidor e toque em Salvar.',7000)}catch{toast('Copie a chave do campo, cole no servidor e toque em Salvar.',7000)}},
   pbook(e){const b=e.dataset.b;if(COUNTS[b].length===1){dlg.close();goRef([b,1,0]);return}dialog(`<header><h3>${Canon.name(b)}</h3><button class="btn" data-a="pick">Voltar</button></header><div class="grid">${COUNTS[b].map((_,i)=>`<button data-a="goto" data-r="${b}.${i+1}.0">${i+1}</button>`).join('')}</div>`)},
   goto(e){if(dlg.open)dlg.close();goRef(toRef(e.dataset.r))},words,
   kind(e){kind=e.dataset.k;drawMarks()},filter(e){filter=e.dataset.c;drawMarks()},

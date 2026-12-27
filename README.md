@@ -10,27 +10,19 @@ Leitor pessoal da Bíblia para iPhone que funciona sem internet, com destaques, 
 
 ## Dados
 
-Destaques, notas e livros ficam no IndexedDB do aparelho e não são enviados para nenhum servidor. Apagar o app apaga os dados. Use Ajustes, Baixar cópia para guardar um arquivo.
+Destaques, notas e livros ficam no IndexedDB do aparelho. Só as notas vão também para o Notion, quando o servidor está configurado. Apagar o app apaga os dados. Use Ajustes, Baixar cópia para guardar um arquivo.
 
 Os resumos dos livros são gerados em outro app e chegam aqui por Restaurar cópia.
 
-### Notas do Claude
+### Notas no Notion
 
-O Claude grava em `notas.json` as notas que você dita por voz. Ao abrir com internet, o app busca o arquivo e copia cada nota nova para o aparelho. Depois disso ela é uma nota comum: aparece sem internet, entra na cópia de segurança e pode ser editada ou apagada. Uma nota apagada ou editada no aparelho não volta nem é sobrescrita.
+As notas, as escritas no app e as que o Luiz dita ao Claude, ficam na base Notas da Bíblia do Notion. O app guarda uma cópia no aparelho para funcionar sem internet e, quando tem conexão, envia o que mudou aqui e traz o que mudou lá (novas, editadas e apagadas).
 
-Com repositório e token preenchidos em Ajustes, o arquivo vem de um repositório privado (token do GitHub com acesso só de leitura ao conteúdo desse repositório). Sem eles, vem do `notas.json` deste site, que é público.
+O app não fala direto com o Notion, que não aceita pedidos de páginas web e exige uma chave secreta. Quem fala é um Cloudflare Worker (`servidor/notas.js`), que guarda a chave do Notion e só atende quem manda a chave do app. Em Ajustes, Notas no Notion, ficam o endereço do Worker e a chave do app.
 
-```json
-{
-  "app": "biblia-comentada-notas",
-  "v": 1,
-  "notas": {
-    "jhn-3-16-1": { "b": "JHN", "c": 3, "v": [16], "t": "Texto da nota", "d": 1798412400000, "tr": "blivre" }
-  }
-}
-```
+Variáveis do Worker: `NOTION_TOKEN` e `APP_KEY` (segredos), `DATABASE_ID` e `ALLOWED_ORIGIN`. Os valores fixos estão em `servidor/wrangler.toml`.
 
-`b` é o código do livro (como em `nucleo.js`), `c` o capítulo, `v` os versículos, `t` o texto, `d` a data em milissegundos e `tr` a tradução. Para corrigir uma nota, mude o texto e aumente `d`.
+Na base, cada nota tem Referência, Texto, Livro (código do app, como `JHN`), Capítulo, Versículos (`16,17` ou `16-18`), Data, Origem (App ou Claude), Tradução e ID no app.
 
 ## Estrutura
 
@@ -42,6 +34,7 @@ Com repositório e token preenchidos em Ajustes, o arquivo vem de um repositóri
 | `sw.js` | Guarda os arquivos para uso sem internet |
 | `biblia/`, `kjv/` | Textos da Bíblia Livre e da King James Version, um arquivo por livro |
 | `inter/` | Interlinear, com um arquivo por livro (`gen.json`), dicionário (`lex-*.json`) e ocorrências (`oc-*.json`) |
+| `servidor/` | Worker que liga o app à base de notas do Notion |
 | `gerar-sw.py` | Atualiza a lista de arquivos e a versão do `sw.js` |
 
 Depois de mudar qualquer arquivo, rode o comando abaixo. Sem isso, o iPhone continua com a versão antiga.

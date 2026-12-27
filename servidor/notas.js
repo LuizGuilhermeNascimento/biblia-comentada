@@ -1,0 +1,154 @@
+// Servidor das notas do Bíblia Comentada (Cloudflare Worker, um arquivo só).
+// Guarda a chave do Notion e fala com a base Notas da Bíblia em nome do app.
+// Variáveis do Worker:
+//   NOTION_TOKEN   segredo: chave da integração do Notion
+//   APP_KEY        segredo: a mesma chave colada em Ajustes no app
+//   DATABASE_ID    id da base Notas da Bíblia
+//   ALLOWED_ORIGIN endereço do app, ex.: https://luizguilhermenascimento.github.io
+// Rotas (todas pedem o cabeçalho X-App-Key):
+//   GET /notas            todas as notas
+//   POST /notas           cria uma nota
+//   PATCH /notas/:id      muda uma nota
+//   DELETE /notas/:id     manda uma nota para a lixeira do Notion
+const NOTION = 'https://api.notion.com/v1/';
+
+export default {
+  async fetch(req, env) {
+    const origin = req.headers.get('Origin') || '';
+    const allowed = String(env.ALLOWED_ORIGIN || '').split(',').map(s => s.trim()).filter(Boolean);
+    const cors = {
+      'Access-Control-Allow-Origin': allowed.includes(origin) ? origin : allowed[0] || 'null',
+      'Access-Control-Allow-Methods': 'GET,POST,PATCH,DELETE,OPTIONS',
+      'Access-Control-Allow-Headers': 'Content-Type,X-App-Key',
+      'Access-Control-Max-Age': '86400',
+      Vary: 'Origin'
+    };
+    const out = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8' } });
+    if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    if (!env.APP_KEY || !env.NOTION_TOKEN || !env.DATABASE_ID) return out({ erro: 'o servidor está sem configuração' }, 500);
+    if (!same(req.headers.get('X-App-Key') || '', env.APP_KEY)) return out({ erro: 'chave do app errada' }, 401);
+    const m = new URL(req.url).pathname.match(/^\/notas(?:\/([0-9a-f-]{32,36}))?\/?$/i);
+    if (!m) return out({ erro: 'caminho desconhecido' }, 404);
+    const id = m[1];
+    try {
+      if (req.method === 'GET' && !id) return out({ notas: await list(env) });
+      if ((req.method === 'POST' && !id) || (req.method === 'PATCH' && id)) {
+        const n = check(await req.json().catch(() => null));
+        if (!n) return out({ erro: 'nota inválida' }, 400);
+        if (!id) return out(fromPage(await notion(env, 'pages', 'POST', { parent: { database_id: env.DATABASE_ID }, properties: props(n, true) })), 201);
+        await own(env, id);
+        return out(fromPage(await notion(env, 'pages/' + id, 'PATCH', { properties: props(n, false) })));
+      }
+      if (req.method === 'DELETE' && id) {
+        const p = await own(env, id, true);
+        if (p && !p.archived && !p.in_trash) await notion(env, 'pages/' + id, 'PATCH', { archived: true });
+        return out({ ok: true });
+      }
+      return out({ erro: 'método não aceito' }, 405);
+    } catch (e) {
+      return out({ erro: e.message || 'falha no Notion' }, e.status === 404 ? 404 : 502);
+    }
+  }
+};
+
+// Comparação em tempo constante, para a chave não vazar pelo tempo de resposta
+function same(a, b) {
+  const x = new TextEncoder().encode(a), y = new TextEncoder().encode(b);
+  let d = x.length ^ y.length;
+  for (let i = 0; i < Math.max(x.length, y.length); i++) d |= (x[i] || 0) ^ (y[i] || 0);
+  return d === 0;
+}
+
+async function notion(env, path, method = 'GET', body) {
+  const r = await fetch(NOTION + path, {
+    method,
+    headers: { Authorization: 'Bearer ' + env.NOTION_TOKEN, 'Notion-Version': '2022-06-28', ...(body ? { 'Content-Type': 'application/json' } : {}) },
+    body: body ? JSON.stringify(body) : undefined
+  });
+  const j = await r.json().catch(() => ({}));
+  if (!r.ok) {
+    const e = new Error(r.status === 404 ? 'o Notion não achou a base ou a nota; confira se a base está compartilhada com a integração' : r.status === 401 ? 'a chave do Notion foi recusada' : 'o Notion respondeu ' + r.status + (j.message ? ': ' + j.message : ''));
+    e.status = r.status;
+    throw e;
+  }
+  return j;
+}
+
+const bare = s => String(s || '').replace(/-/g, '').toLowerCase();
+
+// Só mexe em páginas da base das notas
+async function own(env, id, gone) {
+  let p;
+  try { p = await notion(env, 'pages/' + id); }
+  catch (e) { if (gone && e.status === 404) return null; throw e; }
+  if (bare(p.parent?.database_id) !== bare(env.DATABASE_ID)) { const e = new Error('esta página não é da base de notas'); e.status = 404; throw e; }
+  return p;
+}
+
+async function list(env) {
+  const all = [];
+  let cursor;
+  do {
+    const r = await notion(env, 'databases/' + env.DATABASE_ID + '/query', 'POST', { page_size: 100, ...(cursor ? { start_cursor: cursor } : {}) });
+    for (const p of r.results) all.push(fromPage(p));
+    cursor = r.has_more ? r.next_cursor : null;
+  } while (cursor);
+  return all;
+}
+
+const text = a => (a || []).map(x => x.plain_text ?? x.text?.content ?? '').join('');
+const chunks = s => { s = String(s || ''); const r = []; for (let i = 0; i < s.length && r.length < 100; i += 2000) r.push({ type: 'text', text: { content: s.slice(i, i + 2000) } }); return r; };
+
+// "16-18, 20" vira [16, 17, 18, 20]
+function verses(s) {
+  const v = [];
+  for (const part of String(s).split(/[,;\s]+/)) {
+    const m = part.match(/^(\d+)(?:[-–](\d+))?$/);
+    if (!m) continue;
+    const a = +m[1], b = Math.min(+(m[2] || m[1]), a + 200);
+    for (let i = a; i <= b && v.length < 300; i++) v.push(i);
+  }
+  return [...new Set(v)].sort((a, b) => a - b);
+}
+
+function fromPage(p) {
+  const P = p.properties || {};
+  return {
+    id: p.id,
+    app: text(P['ID no app']?.rich_text),
+    b: text(P['Livro']?.rich_text).trim().toUpperCase(),
+    c: P['Capítulo']?.number ?? null,
+    v: verses(text(P['Versículos']?.rich_text)),
+    t: text(P['Texto']?.rich_text),
+    d: Date.parse(P['Data']?.date?.start || '') || Date.parse(p.created_time) || 0,
+    tr: P['Tradução']?.select?.name || 'blivre',
+    src: P['Origem']?.select?.name === 'Claude' ? 'claude' : 'app'
+  };
+}
+
+function check(n) {
+  if (!n || typeof n !== 'object') return null;
+  const ok = /^[1-3A-Z]{3}$/.test(n.b) && Number.isInteger(n.c) && n.c >= 1 && n.c <= 150 &&
+    Array.isArray(n.v) && n.v.length >= 1 && n.v.length <= 300 && n.v.every(x => Number.isInteger(x) && x >= 1 && x <= 200) &&
+    typeof n.t === 'string' && n.t.trim() && n.t.length <= 190000 && Number.isFinite(n.d) &&
+    /^[\w-]{1,60}$/.test(n.tr || 'blivre');
+  if (!ok) return null;
+  return { b: n.b, c: n.c, v: [...new Set(n.v)].sort((a, b) => a - b), t: n.t.trim(), d: n.d, tr: n.tr || 'blivre', src: n.src === 'claude' ? 'claude' : 'app', app: String(n.app || '').slice(0, 60), ref: String(n.ref || '').slice(0, 200) };
+}
+
+function props(n, create) {
+  const p = {
+    'Referência': { title: chunks(n.ref || n.b + ' ' + n.c + ':' + n.v.join(',')) },
+    'Texto': { rich_text: chunks(n.t) },
+    'Livro': { rich_text: chunks(n.b) },
+    'Capítulo': { number: n.c },
+    'Versículos': { rich_text: chunks(n.v.join(',')) },
+    'Data': { date: { start: new Date(n.d).toISOString() } },
+    'Tradução': { select: { name: n.tr } }
+  };
+  if (create) {
+    p['Origem'] = { select: { name: n.src === 'claude' ? 'Claude' : 'App' } };
+    p['ID no app'] = { rich_text: chunks(n.app) };
+  }
+  return p;
+}

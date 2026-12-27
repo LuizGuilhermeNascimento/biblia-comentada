@@ -143,7 +143,7 @@ claude-share{--claude-height:44px;--claude-radius:22px;--claude-background:var(-
 .cite{display:grid;gap:6px;padding:14px 0;border-top:1px solid var(--line)}.cite .m{display:flex;gap:10px;flex-wrap:wrap;font-size:14px;color:var(--soft)}.cite .m b{color:var(--key)}.cite q{font:italic 16px/1.55 Literata,Georgia,serif;color:var(--soft)}
 .src h3{padding-bottom:10px}.mynote{background:var(--raise);border-radius:16px;padding:14px 16px;text-align:start;white-space:pre-wrap;width:100%}
 dialog{border:0;padding:0;background:var(--card);color:var(--ink);width:min(560px,100%);max-width:100%;max-height:92%;height:fit-content;margin:auto auto 0;border-radius:26px 26px 0 0}
-dialog::backdrop{background:#000a}dialog .in{padding:20px 20px calc(26px + env(safe-area-inset-bottom,0px));display:grid;gap:16px}dialog header{display:flex;justify-content:space-between;align-items:center;gap:12px}dialog header h3{font-size:22px}
+dialog::backdrop{background:#000a}dialog:focus,dialog:focus-visible{outline:none}dialog .in{padding:20px 20px calc(26px + env(safe-area-inset-bottom,0px));display:grid;gap:16px}dialog header{display:flex;justify-content:space-between;align-items:center;gap:12px}dialog header h3{font-size:22px}
 dialog.gloss{height:92%}dialog.gloss .in{gap:14px;align-content:start}.gloss h4{font-size:18px;margin-top:8px}.gloss .seg button{padding:0 8px;font-size:15px}
 .gt{width:100%;border-collapse:collapse;font-size:15px}.gt th{text-align:start;font-size:13px;color:var(--soft);font-weight:600;padding:0 6px 6px}.gt td{padding:10px 6px;border-top:1px solid var(--line);vertical-align:middle}.gt .orig{font-size:28px;line-height:1.5;white-space:nowrap}.gt td:first-child{text-align:center;width:1%;white-space:nowrap}.gt.ab td:nth-child(3),.gt.ab td:last-child{white-space:nowrap}.gloss p .orig{font-size:1.3em}
 .gloss h4,.gloss p{margin:0}.gloss h4{margin-top:8px}
@@ -159,7 +159,7 @@ dialog,#sheet .in{overscroll-behavior:contain}.lw{display:inline;padding:6px 3px
 #toast{position:fixed;inset:calc(66px + env(safe-area-inset-top,0px)) 16px auto;margin:auto;max-width:460px;background:var(--ink);color:var(--bg);border-radius:22px;padding:12px 18px;z-index:9;font-weight:600}
 </style>
 <aside id="sheet" hidden aria-label="Versículo selecionado"><button class="grab" data-a="grab" aria-label="Fechar"></button><header><h3></h3><button class="btn x" data-a="tall">Ampliar</button><button class="btn x" data-a="close">Fechar</button></header><div class="in"></div></aside>
-<dialog id="dlg" aria-modal="true"><button class="grab" data-a="grab" aria-label="Fechar"></button><div class="in"></div></dialog>
+<dialog id="dlg" aria-modal="true" tabindex="-1"><button class="grab" data-a="grab" aria-label="Fechar"></button><div class="in"></div></dialog>
 <input id="fcover" type="file" accept="image/*" hidden>
 <input id="fbook" type="file" accept=".pdf,.epub,.txt,application/pdf,application/epub+zip,text/plain" hidden>
 <input id="fphoto" type="file" accept="image/*" multiple hidden>

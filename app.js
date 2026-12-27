@@ -340,7 +340,8 @@ async function compareDialog(){
 
 // ---------- Janelas ----------
 const dlg=$('#dlg');let draft=null;
-const dialog=html=>{dlg.classList.remove('gloss');dlg.querySelector('.in').innerHTML=html;if(!dlg.open)dlg.showModal();dlg.scrollTop=0};
+const dialog=html=>{dlg.classList.remove('gloss');dlg.querySelector('.in').innerHTML=html;// Sem isto o navegador foca a alça de arrastar e desenha o contorno de foco no topo do painel
+  if(!dlg.open){dlg.showModal();dlg.focus()}dlg.scrollTop=0};
 const closeBtn='<button class="btn x" data-a="dclose">Fechar</button>';
 // ---------- Glossário de hebraico ----------
 const he=t=>`<span class="orig" lang="he" dir="rtl">${t}</span>`;
@@ -852,7 +853,7 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 let downloads=null;
 const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Conecte à internet, feche e abra de novo. Motivo: '+esc(window.OFFLINE.why||'desconhecido')+'.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p><p id="ustat" class="small soft" role="status">Versão ${VERSAO}.</p>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar agora</button>':'<button class="btn" data-a="fupd">Procurar atualização</button>'}</div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='27/12/2026, 4';
+const VERSAO='27/12/2026, 5';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}

@@ -39,3 +39,7 @@ A King James Version, edição de 1769, está em domínio público. O texto em p
 ### Interlinear
 
 Texto hebraico, aramaico e grego, transliteração, números de Strong e gramática vêm do [STEPBible-Data](https://stepbible.github.io/STEPBible-Data), de Tyndale House Cambridge e STEPBible.org, sob a licença Creative Commons Atribuição 4.0. Mudanças feitas aqui: formato dos arquivos, códigos gramaticais traduzidos para o português e remoção dos acentos de cantilação do hebraico, divisão silábica do grego calculada pelos acentos e correção de transliterações com letra faltando. A tradução de cada palavra foi gerada por alinhamento estatístico com a Bíblia Livre e pode ter erros.
+
+### Comparar
+
+O grego do Antigo Testamento é a Septuaginta de H. B. Swete, na digitalização de [eliranwong/LXX-Swete-1930](https://github.com/eliranwong/LXX-Swete-1930), distribuída sob a GPL-3.0 (cópia em `cmp/LICENSE-Swete.txt`). O latim é a Vulgata Clementina, em domínio público, obtida de [seven1m/open-bibles](https://github.com/seven1m/open-bibles). Mudanças feitas aqui: texto reunido por versículo, em um arquivo por livro, e pareamento automático com a numeração do app, que pode ter erros.

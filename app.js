@@ -260,7 +260,7 @@ function drawSheet(){
   const vs=[...sel].sort((a,b)=>a-b),h=hlDoc(),notes=[...data.notes].filter(([,n])=>n.b===pos[0]&&n.c===pos[1]&&n.v.some(v=>sel.has(v)));
   const cites=vs.flatMap(v=>index.verse.get(keyOf(pos[0],pos[1],v))||[]);
   openSheet(versesLabel(pos[0],pos[1],vs),`<div class="dots">${Object.keys(COLORS).map(c=>`<button class="dot" style="background:var(--${c})" data-a="color" data-c="${c}" aria-label="Destacar em ${COLORS[c].toLowerCase()}" aria-pressed="${vs.every(v=>h[v]===c)}"></button>`).join('')}${vs.some(v=>h[v])?'<button class="btn" data-a="color" data-c="">Limpar</button>':''}</div>
-  <div class="acts"><button class="btn" data-a="note">Anotar</button><button class="btn" data-a="copy">Copiar</button></div>
+  <div class="acts"><button class="btn" data-a="note">Anotar</button><button class="btn" data-a="copy">Copiar</button><button class="btn" data-a="compare">Comparar</button></div>
   ${notes.map(([id,n])=>`<button class="mynote" data-a="note" data-id="${esc(id)}">${esc(n.t)}</button>`).join('')}
   ${cites.length?citeHTML(cites):`<p class="soft">${data.books.size?'Nenhum livro seu cita este texto.':'Adicione um livro na aba Livros para ver aqui o que ele diz sobre este texto.'}</p>`}`);
 }
@@ -276,6 +276,41 @@ function setColor(c){
 async function copyVerses(){
   const vs=[...sel].sort((a,b)=>a-b),t=vs.map(v=>chapter[v-1]).join(' ')+'\n'+versesLabel(pos[0],pos[1],vs)+' ('+transName()+')';
   try{await navigator.clipboard.writeText(t);toast('Copiado')}catch{toast('O navegador não deixou copiar.')}
+}
+
+// ---------- Comparar: hebraico, grego e latim ----------
+const CMPV='d30256bf',cmps=new Map(),cmpURL=n=>'cmp/'+n+'.json'+(OFF?'?v='+CMPV:'');
+const getCmp=n=>{if(!cmps.has(n))cmps.set(n,fetch(cmpURL(n)).then(r=>{if(!r.ok)throw Error(r.status);return r.json()}).catch(e=>{cmps.delete(n);throw e}));return cmps.get(n)};
+// Capítulos em que a Septuaginta muda a ordem do texto: ali o par calculado merece aviso
+const MOVED={EXO:[35,40],'1KI':[2,11],JER:[25,51],PRO:[24,31]};
+let cmpNo=0;
+async function compareDialog(){
+  const b=pos[0],c=pos[1],vs=[...sel].sort((a,b)=>a-b);if(!vs.length)return;
+  const no=++cmpNo,ot=Canon.order[b]<39,head=`<header data-cmp="${no}"><h3>${esc(versesLabel(b,c,vs))}</h3>${closeBtn}</header>`;
+  const mine=()=>dlg.open&&dlg.querySelector(`[data-cmp="${no}"]`);
+  dialog(head+'<p class="soft" role="status">Carregando…</p>');
+  let x,y;
+  try{[x,y]=await Promise.all([getInter(b.toLowerCase()),getCmp(b.toLowerCase())])}
+  catch{if(mine())dialog(head+'<p class="soft">Não consegui carregar os textos. Confira a conexão e tente de novo.</p>');return}
+  if(!mine())return;
+  const many=vs.length>1,num=t=>many?`<sup>${t}</sup>`:'';
+  // Palavras entre colchetes são as que o hebraico recebido não tem
+  const orig=vs.map(v=>{const p=x.v[c-1]?.[v-1]||[],w=[];for(let k=0;k<p.length;k+=2){const f=x.f[p[k]];w.push(ot&&f[5]?'['+f[0]+']':f[0].replace(/¶/g,''))}return w.length?num(v)+esc(w.join(' ').replace(/־ /g,'־')):''}).filter(Boolean).join(' ');
+  const version=(key,lang,name)=>{
+    const seen=new Set(),main=[],extra=[];
+    for(const v of vs)for(const e of y[c+':'+v]?.[key]||[])if(!seen.has(e[0])){seen.add(e[0]);(e[2]?extra:main).push(e)}
+    const own=vs.map(v=>c+':'+v),moved=main.some(e=>!own.includes(e[0]));
+    const p=l=>l.map(([ref,t])=>`${moved||many||!own.includes(ref)?`<sup>${own.includes(ref)?ref.split(':')[1]:ref}</sup>`:''}${esc(t)}`).join(' ');
+    return`${moved?`<p class="small soft">Nesta edição a numeração é ${main.map(e=>e[0]).join(', ')}.</p>`:''}${main.length?`<p class="tx" lang="${lang}">${p(main)}</p>`:`<p class="soft">Sem versículo correspondente ${name}.</p>`}${extra.length?`<details><summary>Trecho que não está no hebraico (${extra.length})</summary><p class="tx" lang="${lang}">${p(extra)}</p></details>`:''}`;
+  };
+  const at=c*1000+vs[0],aram=b==='DAN'?at>=2004&&at<=7028:b==='EZR'&&(at>=4008&&at<=6018||at>=7012&&at<=7026);
+  const sec=(t,h)=>`<section class="cmp"><h4>${t}</h4>${h}</section>`,far=ot&&MOVED[b]&&c>=MOVED[b][0]&&c<=MOVED[b][1];
+  dialog(head
+    +sec(esc(transName()),`<p class="tx">${vs.map(v=>num(v)+esc(chapter[v-1]||'')).join(' ')}</p>`)
+    +(ot?sec(aram?'Aramaico':'Hebraico',`<p class="orig" lang="he" dir="rtl">${orig}</p>`)+sec('Grego (Septuaginta)',(far?'<p class="small soft">Neste trecho o grego segue outra ordem. O par foi calculado e pode estar errado.</p>':'')+version('g','el','no grego'))
+      :sec('Grego',orig?`<p class="orig" lang="el">${orig}</p>`:'<p class="soft">Sem texto grego para este versículo.</p>'))
+    +sec('Latim (Vulgata Clementina)',version('l','la','no latim'))
+    +`<p class="small soft">Os versículos foram pareados automaticamente pelo conteúdo, e um par pode falhar. ${ot?'Grego: Septuaginta de Swete, digitalização de <a href="https://github.com/eliranwong/LXX-Swete-1930" target="_blank" rel="noopener">eliranwong/LXX-Swete-1930</a> (<a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GPL-3.0</a>). ':''}Latim: Clementina, domínio público.</p>`);
 }
 
 // ---------- Janelas ----------
@@ -792,7 +827,7 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 let downloads=null;
 const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Conecte à internet, feche e abra de novo. Motivo: '+esc(window.OFFLINE.why||'desconhecido')+'.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p><p id="ustat" class="small soft" role="status">Versão ${VERSAO}.</p>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar agora</button>':'<button class="btn" data-a="fupd">Procurar atualização</button>'}</div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='26/12/2026, 6';
+const VERSAO='27/12/2026, 1';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}
@@ -809,7 +844,7 @@ function drawSettings(){
   const size=mem.get('size')||20,lines=!!mem.get('lines');
   $('#v-ajustes').innerHTML=`<h2>Ajustes</h2>
   <div class="set"><h3>Texto</h3><div class="acts"><button class="btn" data-a="size" data-d="-1" aria-label="Diminuir texto">A−</button><button class="btn" data-a="size" data-d="1" aria-label="Aumentar texto">A+</button><span class="soft" style="align-self:center">${size} px</span></div><div class="seg"><button data-a="lines" data-l="" aria-pressed="${!lines}">Texto corrido</button><button data-a="lines" data-l="1" aria-pressed="${lines}">Um por linha</button></div></div>
-  <div class="set"><h3>Interlinear</h3><p>O botão <b>אα</b>, no topo da leitura, mostra o hebraico e o grego com a tradução de cada palavra. Toque em uma palavra para ver a gramática e onde mais ela aparece.</p><p><b>Escrita em letras latinas</b></p>${pronSeg()}${[['strong','Número de Strong',!!mem.get('strong')]].map(([k,n,on])=>`<button class="opt" data-a="iopt" data-k="${k}" data-v="${on?0:1}" aria-pressed="${on}"><span>${n}</span><b style="color:var(--${on?'key':'soft'})">${on?'Mostrando':'Oculto'}</b></button>`).join('')}${OFF?`<p id="istat" class="soft" role="status">${mem.get('interSaved')===LEXV+'b'?'O interlinear está guardado neste aparelho.':'Cada livro que você abrir no interlinear fica guardado. Para ter todos sem internet, baixe agora (cerca de 7 MB).'}</p><button class="btn" data-a="idown">${mem.get('interSaved')===LEXV+'b'?'Baixar de novo':'Baixar o interlinear'}</button>`:''}</div>
+  <div class="set"><h3>Interlinear</h3><p>O botão <b>אα</b>, no topo da leitura, mostra o hebraico e o grego com a tradução de cada palavra. Toque em uma palavra para ver a gramática e onde mais ela aparece.</p><p><b>Escrita em letras latinas</b></p>${pronSeg()}${[['strong','Número de Strong',!!mem.get('strong')]].map(([k,n,on])=>`<button class="opt" data-a="iopt" data-k="${k}" data-v="${on?0:1}" aria-pressed="${on}"><span>${n}</span><b style="color:var(--${on?'key':'soft'})">${on?'Mostrando':'Oculto'}</b></button>`).join('')}${OFF?`<p id="istat" class="soft" role="status">${saved()?'O interlinear e a comparação estão guardados neste aparelho.':'Cada livro que você abrir no interlinear ou em Comparar fica guardado. Para ter todos sem internet, baixe agora (cerca de 12 MB).'}</p><button class="btn" data-a="idown">${saved()?'Baixar de novo':'Baixar para usar sem internet'}</button>`:''}</div>
   <div class="set"><h3>Aparência</h3><div class="seg">${[["dark","Escura"],["light","Clara"],["auto","Do aparelho"]].map(([k,n])=>`<button data-a="theme" data-t="${k}" aria-pressed="${(mem.get("theme")||"dark")===k}">${n}</button>`).join("")}</div></div>
   <div class="set"><h3>Tradução</h3>${transList(true)}<button class="btn" data-a="addbible">Importar outra tradução</button><p class="small soft">Aceita JSON com 66 livros ou Zefania XML. O arquivo fica só ${OFF?'neste aparelho':'na sua conta'}.</p></div>
   ${OFF?offlineHTML():`<div class="set"><h3>Colocar na Tela de Início do iPhone</h3><ol><li>Abra o link deste app no Safari e entre na sua conta do Claude.</li><li>Toque em Compartilhar e depois em Adicionar à Tela de Início.</li><li>Deixe ligada a opção Abrir como App, se ela aparecer, e toque em Adicionar.</li></ol><claude-share></claude-share><p class="small soft">O app precisa de internet para abrir.</p></div>`}
@@ -817,13 +852,14 @@ function drawSettings(){
   <div class="set"><h3>O que as marcas significam</h3><p><span class="v d">Texto azul com balão</span> quer dizer que algum livro seu discute o versículo.</p><p><span class="v c">Balão cinza</span> quer dizer que o versículo só foi citado, ou que o livro ainda está sem resumos.</p><p><span class="v"><i class="n"></i>Um ponto</span> ao lado do número quer dizer que você tem uma nota ali.</p></div>
   <div class="set"><p class="small soft">${esc(BUILTIN[trans]?.credit||'Tradução importada por você, para uso pessoal.')} Interlinear adaptado de STEPBible.org (stepbible.github.io/STEPBible-Data), licença CC BY 4.0.</p></div>`;
 }
+const saved=()=>mem.get('interSaved')===LEXV+'b'&&mem.get('cmpSaved')===CMPV;
 async function saveInter(btn){
-  btn.disabled=true;const t=[...Canon.ids.map(i=>i.toLowerCase()),...LEX.flatMap(x=>['lex-'+x,'oc-'+x])];let n=0;
+  btn.disabled=true;const t=[...[...Canon.ids.map(i=>i.toLowerCase()),...LEX.flatMap(x=>['lex-'+x,'oc-'+x])].map(interURL),...Canon.ids.map(i=>cmpURL(i.toLowerCase()))],total=t.length;let n=0;
   const say=m=>{const e=$('#istat');if(e)e.textContent=m};
   try{
-    const next=async()=>{while(t.length){const f=t.shift(),r=await fetch(interURL(f));if(!r.ok)throw 0;await r.arrayBuffer();say(`Baixando… ${Math.round(++n/(66+LEX.length*2)*100)}%. Mantenha esta tela aberta.`)}};
+    const next=async()=>{while(t.length){const r=await fetch(t.shift());if(!r.ok)throw 0;await r.arrayBuffer();say(`Baixando… ${Math.round(++n/total*100)}%. Mantenha esta tela aberta.`)}};
     await Promise.all([next(),next(),next()]);
-    mem.set('interSaved',LEXV+'b');if(tab==='ajustes')drawSettings();toast('Interlinear guardado no aparelho');
+    mem.set('interSaved',LEXV+'b');mem.set('cmpSaved',CMPV);if(tab==='ajustes')drawSettings();toast('Textos guardados no aparelho');
   }catch{t.length=0;say('O download parou. Confira a conexão e tente de novo. O que já baixou está guardado.');btn.disabled=false}
 }
 async function importBible(file){
@@ -891,7 +927,7 @@ const ACT={
   chap(){sel.clear();sheetChapter=true;paint();drawSheet()},
   tall(){$('#sheet').classList.toggle('tall');drawSheet()},
   close(){sel.clear();sheetChapter=false;closeSheet();paint()},
-  color:e=>setColor(e.dataset.c),copy:copyVerses,
+  color:e=>setColor(e.dataset.c),copy:copyVerses,compare:compareDialog,
   hedit:highlightDialog,gloss:e=>glossary(e.dataset.k),hcolor(e){if(!canSave())return;paintVerses(e.dataset.id,e.dataset.v.split(',').map(Number),e.dataset.c);dlg.close();if(!e.dataset.c)toast('Destaque removido')},
   note(e){
     if(!canSave())return;

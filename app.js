@@ -214,7 +214,7 @@ async function occDialog(k,n=30){
   dialog(`<header><h3><span class="orig sm" lang="${k[0]==='H'?'he':'el'}">${esc(x[0])}</span> ${esc(x[1])}</h3>${closeBtn}</header><p class="soft">Está em ${plural(o[0],'versículo','versículos')}.${o[0]>all.length?` A lista traz os ${all.length} primeiros.`:''}</p><div>${all.slice(0,n).map((r,i)=>`<button class="row" data-a="goto" data-r="${r.join('.')}"><span class="small soft">${esc(refLabel(r))}</span><p>${esc(t[i])}</p></button>`).join('')}</div>${n<all.length?`<button class="btn" data-a="occ" data-k="${k}" data-n="${n+40}">Mostrar mais</button>`:''}`);
   if(n>30)dlg.scrollTop=top;
 }
-const interBtn=()=>{const b=$('#inter');b.setAttribute('aria-pressed',inter);$('#text').classList.toggle('inter',inter)};
+const interBtn=()=>{const b=$('#inter');b.setAttribute('aria-checked',inter);b.querySelector('b').textContent=inter?'Ligado':'Desligado';$('#tools').classList.toggle('on',inter);$('#text').classList.toggle('inter',inter)};
 const hlDoc=()=>data.hl.get(pos[0]+'-'+pos[1])?.v||{};
 function paint(){
   const h=hlDoc(),noted=new Set();
@@ -278,22 +278,46 @@ async function copyVerses(){
   try{await navigator.clipboard.writeText(t);toast('Copiado')}catch{toast('O navegador não deixou copiar.')}
 }
 
+// ---------- Ferramentas da leitura ----------
+const closeMenu=()=>{$('#menu').hidden=true;$('#tools').setAttribute('aria-expanded',false)};
+const chapterList=()=>[...data.notes].filter(([,n])=>n.b===pos[0]&&n.c===pos[1]).sort((a,b)=>Math.min(...a[1].v)-Math.min(...b[1].v)||a[1].d-b[1].d);
+function openMenu(){
+  const t=$('#tools'),p=$('#menu .pop'),r=t.getBoundingClientRect();
+  $('#nnotes').textContent=chapterList().length;
+  p.style.top=r.bottom+6+'px';p.style.right=Math.max(8,document.documentElement.clientWidth-r.right-40)+'px';
+  $('#menu').hidden=false;t.setAttribute('aria-expanded',true);
+}
+function chapterNotes(){
+  const l=chapterList();
+  dialog(`<header><h3>Anotações de ${esc(Canon.name(pos[0]))} ${pos[1]}</h3>${closeBtn}</header>`+(l.length?`<div>${l.map(([id,n])=>card({...n,v:[...n.v].sort((a,b)=>a-b),tr:trOf(n.tr)},{key:'a anotação',extra:`<button class="nbody" data-a="note" data-id="${esc(id)}">${esc(n.t)}</button>`,edit:`data-a="note" data-id="${esc(id)}"`})).join('')}</div>`:'<p class="soft">Nenhuma anotação neste capítulo. Toque em um versículo e escolha Anotar.</p>'));
+  fillCards(dlg);
+}
+
 // ---------- Comparar: hebraico, grego e latim ----------
 const CMPV='d30256bf',cmps=new Map(),cmpURL=n=>'cmp/'+n+'.json'+(OFF?'?v='+CMPV:'');
 const getCmp=n=>{if(!cmps.has(n))cmps.set(n,fetch(cmpURL(n)).then(r=>{if(!r.ok)throw Error(r.status);return r.json()}).catch(e=>{cmps.delete(n);throw e}));return cmps.get(n)};
 // Capítulos em que a Septuaginta muda a ordem do texto: ali o par calculado merece aviso
 const MOVED={EXO:[35,40],'1KI':[2,11],JER:[25,51],PRO:[24,31]};
 let cmpNo=0;
+// As traduções escolhidas ficam guardadas neste aparelho e voltam na próxima comparação
+const cmpList=()=>{const l=mem.get('cmpTr');return Array.isArray(l)?l:[]};
+const cmpSet=l=>{mem.set('cmpTr',l);compareDialog()};
 async function compareDialog(){
   const b=pos[0],c=pos[1],vs=[...sel].sort((a,b)=>a-b);if(!vs.length)return;
   const no=++cmpNo,ot=Canon.order[b]<39,head=`<header data-cmp="${no}"><h3>${esc(versesLabel(b,c,vs))}</h3>${closeBtn}</header>`;
-  const mine=()=>dlg.open&&dlg.querySelector(`[data-cmp="${no}"]`);
-  dialog(head+'<p class="soft" role="status">Carregando…</p>');
+  const mine=()=>dlg.open&&dlg.querySelector(`[data-cmp="${no}"]`),shown=dlg.open&&dlg.querySelector('[data-cmp]');
+  // Ao somar ou tirar uma tradução, a janela continua como está até o texto chegar
+  if(shown)shown.dataset.cmp=no;else dialog(head+'<p class="soft" role="status">Carregando…</p>');
   let x,y;
   try{[x,y]=await Promise.all([getInter(b.toLowerCase()),getCmp(b.toLowerCase())])}
   catch{if(mine())dialog(head+'<p class="soft">Não consegui carregar os textos. Confira a conexão e tente de novo.</p>');return}
+  const exists=id=>id!==trans&&(BUILTIN[id]||data.trans.has(id)),label=id=>BUILTIN[id]?.short||data.trans.get(id).name;
+  const extras=await Promise.all(cmpList().filter(exists).map(async id=>[id,await Promise.all(vs.map(v=>verseText([b,c,v],id))).catch(()=>null)]));
   if(!mine())return;
   const many=vs.length>1,num=t=>many?`<sup>${t}</sup>`:'';
+  const others=[...Object.keys(BUILTIN),...data.trans.keys()].filter(id=>exists(id)&&!extras.some(e=>e[0]===id));
+  const trBlock=extras.map(([id,t])=>`<section class="cmp"><h4>${esc(label(id))}<button data-a="cmpdel" data-id="${esc(id)}" aria-label="Tirar ${esc(label(id))} da comparação">Remover</button></h4>${!t?'<p class="soft">Não consegui carregar esta tradução.</p>':t.some(Boolean)?`<p class="tx">${vs.map((v,i)=>t[i]?num(v)+esc(t[i]):'').join(' ')}</p>`:'<p class="soft">Este versículo não está nesta tradução.</p>'}</section>`).join('')
+    +(others.length?`<details class="addtr"><summary>+ Comparar com outra tradução</summary><div class="acts">${others.map(id=>`<button class="btn" data-a="cmpadd" data-id="${esc(id)}">${esc(label(id))}</button>`).join('')}</div></details>`:'');
   // Palavras entre colchetes são as que o hebraico recebido não tem
   const orig=vs.map(v=>{const p=x.v[c-1]?.[v-1]||[],w=[];for(let k=0;k<p.length;k+=2){const f=x.f[p[k]];w.push(ot&&f[5]?'['+f[0]+']':f[0].replace(/¶/g,''))}return w.length?num(v)+esc(w.join(' ').replace(/־ /g,'־')):''}).filter(Boolean).join(' ');
   const version=(key,lang,name)=>{
@@ -307,6 +331,7 @@ async function compareDialog(){
   const sec=(t,h)=>`<section class="cmp"><h4>${t}</h4>${h}</section>`,far=ot&&MOVED[b]&&c>=MOVED[b][0]&&c<=MOVED[b][1];
   dialog(head
     +sec(esc(transName()),`<p class="tx">${vs.map(v=>num(v)+esc(chapter[v-1]||'')).join(' ')}</p>`)
+    +trBlock
     +(ot?sec(aram?'Aramaico':'Hebraico',`<p class="orig" lang="he" dir="rtl">${orig}</p>`)+sec('Grego (Septuaginta)',(far?'<p class="small soft">Neste trecho o grego segue outra ordem. O par foi calculado e pode estar errado.</p>':'')+version('g','el','no grego'))
       :sec('Grego',orig?`<p class="orig" lang="el">${orig}</p>`:'<p class="soft">Sem texto grego para este versículo.</p>'))
     +sec('Latim (Vulgata Clementina)',version('l','la','no latim'))
@@ -827,7 +852,7 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 let downloads=null;
 const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Conecte à internet, feche e abra de novo. Motivo: '+esc(window.OFFLINE.why||'desconhecido')+'.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p><p id="ustat" class="small soft" role="status">Versão ${VERSAO}.</p>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar agora</button>':'<button class="btn" data-a="fupd">Procurar atualização</button>'}</div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='27/12/2026, 1';
+const VERSAO='27/12/2026, 2';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}
@@ -844,7 +869,7 @@ function drawSettings(){
   const size=mem.get('size')||20,lines=!!mem.get('lines');
   $('#v-ajustes').innerHTML=`<h2>Ajustes</h2>
   <div class="set"><h3>Texto</h3><div class="acts"><button class="btn" data-a="size" data-d="-1" aria-label="Diminuir texto">A−</button><button class="btn" data-a="size" data-d="1" aria-label="Aumentar texto">A+</button><span class="soft" style="align-self:center">${size} px</span></div><div class="seg"><button data-a="lines" data-l="" aria-pressed="${!lines}">Texto corrido</button><button data-a="lines" data-l="1" aria-pressed="${lines}">Um por linha</button></div></div>
-  <div class="set"><h3>Interlinear</h3><p>O botão <b>אα</b>, no topo da leitura, mostra o hebraico e o grego com a tradução de cada palavra. Toque em uma palavra para ver a gramática e onde mais ela aparece.</p><p><b>Escrita em letras latinas</b></p>${pronSeg()}${[['strong','Número de Strong',!!mem.get('strong')]].map(([k,n,on])=>`<button class="opt" data-a="iopt" data-k="${k}" data-v="${on?0:1}" aria-pressed="${on}"><span>${n}</span><b style="color:var(--${on?'key':'soft'})">${on?'Mostrando':'Oculto'}</b></button>`).join('')}${OFF?`<p id="istat" class="soft" role="status">${saved()?'O interlinear e a comparação estão guardados neste aparelho.':'Cada livro que você abrir no interlinear ou em Comparar fica guardado. Para ter todos sem internet, baixe agora (cerca de 12 MB).'}</p><button class="btn" data-a="idown">${saved()?'Baixar de novo':'Baixar para usar sem internet'}</button>`:''}</div>
+  <div class="set"><h3>Interlinear</h3><p>No botão de ferramentas, no topo da leitura, ligue o <b>Interlinear</b> para ver o hebraico e o grego com a tradução de cada palavra. Toque em uma palavra para ver a gramática e onde mais ela aparece.</p><p><b>Escrita em letras latinas</b></p>${pronSeg()}${[['strong','Número de Strong',!!mem.get('strong')]].map(([k,n,on])=>`<button class="opt" data-a="iopt" data-k="${k}" data-v="${on?0:1}" aria-pressed="${on}"><span>${n}</span><b style="color:var(--${on?'key':'soft'})">${on?'Mostrando':'Oculto'}</b></button>`).join('')}${OFF?`<p id="istat" class="soft" role="status">${saved()?'O interlinear e a comparação estão guardados neste aparelho.':'Cada livro que você abrir no interlinear ou em Comparar fica guardado. Para ter todos sem internet, baixe agora (cerca de 12 MB).'}</p><button class="btn" data-a="idown">${saved()?'Baixar de novo':'Baixar para usar sem internet'}</button>`:''}</div>
   <div class="set"><h3>Aparência</h3><div class="seg">${[["dark","Escura"],["light","Clara"],["auto","Do aparelho"]].map(([k,n])=>`<button data-a="theme" data-t="${k}" aria-pressed="${(mem.get("theme")||"dark")===k}">${n}</button>`).join("")}</div></div>
   <div class="set"><h3>Tradução</h3>${transList(true)}<button class="btn" data-a="addbible">Importar outra tradução</button><p class="small soft">Aceita JSON com 66 livros ou Zefania XML. O arquivo fica só ${OFF?'neste aparelho':'na sua conta'}.</p></div>
   ${OFF?offlineHTML():`<div class="set"><h3>Colocar na Tela de Início do iPhone</h3><ol><li>Abra o link deste app no Safari e entre na sua conta do Claude.</li><li>Toque em Compartilhar e depois em Adicionar à Tela de Início.</li><li>Deixe ligada a opção Abrir como App, se ela aparecer, e toque em Adicionar.</li></ol><claude-share></claude-share><p class="small soft">O app precisa de internet para abrir.</p></div>`}
@@ -907,7 +932,7 @@ async function restore(file){
 // ---------- Navegação e eventos ----------
 const show=()=>({inicio:drawHome,marcas:drawMarks,livros:drawBooks,ajustes:drawSettings}[tab]?.());
 function setTab(t){
-  tab=t;sheetChapter=false;sel.clear();closeSheet();
+  closeMenu();tab=t;sheetChapter=false;sel.clear();closeSheet();
   for(const x of['inicio','ler','marcas','livros','ajustes'])$('#v-'+x).hidden=x!==t;
   for(const b of document.querySelectorAll('#tabs button'))b.dataset.tab===t?b.setAttribute('aria-current','page'):b.removeAttribute('aria-current');
   $('#top').hidden=t!=='ler';$('#main').scrollTop=0;t==='ler'?paint():show();mark();
@@ -917,6 +942,7 @@ const toRef=s=>{const[b,c,v]=s.split('.');return[b,+c,+v]};
 const ACT={
   resume:()=>setTab('ler'),sug:e=>suggestDialog(e.dataset.b),
   async dcopy(){const v=dailyVerse(new Date());try{await navigator.clipboard.writeText($('#dtext').textContent+'\n'+versesLabel(v.b,v.c,v.v)+' ('+transName()+')');toast('Copiado')}catch{toast('O navegador não deixou copiar.')}},
+  tools:()=>$('#menu').hidden?openMenu():closeMenu(),menuclose:closeMenu,chnotes:chapterNotes,
   inter(){inter=!inter;mem.set('inter',inter);interBtn();openChapter()},
   word:e=>wordDialog(e),lemma:e=>lemmaDialog(e),grab:e=>dismiss(e.closest('#sheet,dialog')),occ:e=>occDialog(e.dataset.k,+e.dataset.n||30),
   reload:()=>location.reload(),fupd:e=>findUpdate(e),
@@ -928,6 +954,7 @@ const ACT={
   tall(){$('#sheet').classList.toggle('tall');drawSheet()},
   close(){sel.clear();sheetChapter=false;closeSheet();paint()},
   color:e=>setColor(e.dataset.c),copy:copyVerses,compare:compareDialog,
+  cmpadd:e=>cmpSet([...cmpList().filter(x=>x!==e.dataset.id),e.dataset.id]),cmpdel:e=>cmpSet(cmpList().filter(x=>x!==e.dataset.id)),
   hedit:highlightDialog,gloss:e=>glossary(e.dataset.k),hcolor(e){if(!canSave())return;paintVerses(e.dataset.id,e.dataset.v.split(',').map(Number),e.dataset.c);dlg.close();if(!e.dataset.c)toast('Destaque removido')},
   note(e){
     if(!canSave())return;
@@ -971,11 +998,13 @@ const ACT={
 function toggleVerse(e){const v=+e.dataset.v;sheetChapter=false;sel.has(v)?sel.delete(v):sel.add(v);paint();drawSheet();if(sel.has(v)&&innerWidth<1000){const r=e.getBoundingClientRect(),lim=innerHeight*.46;if(r.top>lim)$('#main').scrollBy({top:r.top-lim*.5,behavior:'smooth'})}}
 document.addEventListener('click',ev=>{
   const t=ev.target.closest('[data-tab]'),a=ev.target.closest('[data-a]'),v=ev.target.closest('#text .v');
+  if(a?.closest('#menu .pop'))closeMenu();
   if(t){setTab(t.dataset.tab)}else if(a&&!a.disabled)ACT[a.dataset.a]?.(a);else if(v&&!String(getSelection()))toggleVerse(v);
 });
 document.addEventListener('keydown',ev=>{
   const v=ev.target.closest?.('#text .v');
   if(v&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();toggleVerse(v)}
+  else if(ev.key==='Escape'&&!$('#menu').hidden)closeMenu();
   else if(ev.key==='Escape'&&!dlg.open&&!$('#sheet').hidden)ACT.close();
   else if(tab==='ler'&&!dlg.open&&!ev.target.matches?.('input,textarea,select')){if(ev.key==='ArrowLeft')step(-1);if(ev.key==='ArrowRight')step(1)}
 });

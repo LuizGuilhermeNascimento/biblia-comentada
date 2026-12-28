@@ -79,7 +79,7 @@ async function connect(){
 // O app fala com um servidor (servidor/notas.js) que guarda a chave do Notion. Aqui, as notas continuam
 // no aparelho, para funcionar sem internet; ao ter conexão, o app envia o que mudou e traz o que mudou lá.
 // Campos extras de cada nota: np, a página no Notion; pend, mudança que ainda não foi enviada.
-let sincr=null,sincEm=0,sincDe=0;
+let sincr=null,sincEm=0,sincDe=0,sincAviso=0,testando=null;
 const notaOk=x=>x&&typeof x.t==='string'&&x.t.trim()&&COUNTS[x.b]?.[x.c-1]&&Array.isArray(x.v)&&x.v.length&&x.v.every(v=>Number.isInteger(v)&&v>=1&&v<=COUNTS[x.b][x.c-1]);
 const serv=()=>{const u=mem.get('notasURL'),k=mem.get('notasChave');return u&&k?{u:u.replace(/\/+$/,'').replace(/\/notas$/,''),k}:null};
 async function api(s,path,method='GET',body){
@@ -97,12 +97,12 @@ async function api(s,path,method='GET',body){
 const semTraco=s=>String(s||'').replace(/-/g,'');
 const envio=(id,n)=>({b:n.b,c:n.c,v:n.v,t:n.t,d:n.d,tr:n.tr||'blivre',src:n.src||'app',app:id,ref:versesLabel(n.b,n.c,n.v)});
 const igual=(a,b)=>a.t===b.t&&a.b===b.b&&a.c===b.c&&a.v.join()===b.v.join()&&(a.tr||'blivre')===(b.tr||'blivre');
-function syncNotas(agora){
+function syncNotas(agora,avisar){
   const s=serv();
   if(!OFF||!s||mode!=='on'||!loaded.has('notes'))return null;
-  if(sincr){if(agora)sincDe=1;return sincr}
+  if(sincr){if(agora)sincDe=1;if(avisar)sincAviso=1;return sincr}
   if(!agora&&Date.now()-sincEm<60000)return null;
-  sincEm=Date.now();
+  sincEm=Date.now();if(avisar)sincAviso=1;
   if(tab==='ajustes')setTimeout(drawSettings);
   return sincr=(async()=>{
     let novas=0,aviso='';
@@ -135,9 +135,13 @@ function syncNotas(agora){
       if(sumiu.length>3&&sumiu.length>total/3)aviso=`O Notion não devolveu ${sumiu.length} notas que estão aqui. Não apaguei nenhuma: confira se a base certa está no servidor.`;
       else for(const[id]of sumiu)await put('notes',id,null);
       mem.set('notasSync',{em:Date.now(),erro:aviso});
-      if(novas)toast(novas===1?'1 nota nova do Notion':novas+' notas novas do Notion');
+      if(novas&&!sincAviso)toast(novas===1?'1 nota nova do Notion':novas+' notas novas do Notion');
     }catch(e){mem.set('notasSync',{...mem.get('notasSync'),erro:e?.message||String(e)})}
-    finally{sincr=null;if(tab==='ajustes')drawSettings();if(sincDe){sincDe=0;syncNotas(true)}}
+    finally{
+      sincr=null;if(tab==='ajustes')drawSettings();
+      if(sincAviso&&!sincDe){sincAviso=0;const e=mem.get('notasSync')?.erro;toast(e?'Não consegui sincronizar: '+e:novas?(novas===1?'Sincronizado. 1 nota nova.':'Sincronizado. '+novas+' notas novas.'):'Notas sincronizadas.',e?7000:4000)}
+      if(sincDe){sincDe=0;syncNotas(true)}
+    }
   })();
 }
 addEventListener('online',()=>syncNotas(true));
@@ -162,7 +166,7 @@ async function testeServidor(){
 const notasHTML=()=>{
   const s=mem.get('notasSync'),url=mem.get('notasURL')||'',tem=!!mem.get('notasChave'),pend=[...data.notes.values()].filter(n=>n.pend||!n.np).length;
   const quando=s?.em?'Última sincronização: '+(x=>x==='agora'?x:'há '+x)(ago(s.em))+'.':'';
-  return`<div class="set"><h3>Notas no Notion</h3><p>Suas notas e as que você dita ao Claude ficam na base Notas da Bíblia do Notion. Aqui elas continuam disponíveis sem internet.</p><p class="small soft" role="status">${!url||!tem?'Ainda não ligado ao servidor.':sincr?'Sincronizando…':s?.erro?esc(s.erro):quando} ${url&&tem&&pend?plural(pend,'nota esperando envio.','notas esperando envio.'):''}</p><label class="f">Endereço do servidor<input id="nurl" type="text" placeholder="https://biblia-notas.….workers.dev" value="${esc(url)}" autocomplete="off" autocapitalize="off" spellcheck="false"></label><label class="f">Chave do app<input id="nchave" type="password" placeholder="${tem?'Guardada. Escreva outra para trocar':'A mesma chave do servidor'}" autocomplete="off" autocapitalize="off" spellcheck="false"></label><div class="acts"><button class="btn main" data-a="ncfg">Salvar</button><button class="btn" data-a="nsync">Sincronizar agora</button><button class="btn" data-a="ngera">Gerar chave</button><button class="btn" data-a="ntest">Testar servidor</button></div><p id="nteste" class="small soft" role="status" style="white-space:pre-line">${esc(mem.get('notasTeste')||'')}</p><p class="small soft">A chave fica só neste aparelho e no servidor.</p></div>`;
+  return`<div class="set"><h3>Notas no Notion</h3><p>Suas notas e as que você dita ao Claude ficam na base Notas da Bíblia do Notion. Aqui elas continuam disponíveis sem internet.</p><p class="small soft" role="status">${!url||!tem?'Ainda não ligado ao servidor.':sincr?'<span class="carregando">Sincronizando…</span>':s?.erro?esc(s.erro):quando} ${url&&tem&&pend?plural(pend,'nota esperando envio.','notas esperando envio.'):''}</p><label class="f">Endereço do servidor<input id="nurl" type="text" placeholder="https://biblia-notas.….workers.dev" value="${esc(url)}" autocomplete="off" autocapitalize="off" spellcheck="false"></label><label class="f">Chave do app<input id="nchave" type="password" placeholder="${tem?'Guardada. Escreva outra para trocar':'A mesma chave do servidor'}" autocomplete="off" autocapitalize="off" spellcheck="false"></label><div class="acts"><button class="btn main" data-a="ncfg">Salvar</button><button class="btn${sincr?' busy':''}" data-a="nsync"${sincr?' aria-busy="true"':''}>Sincronizar agora</button><button class="btn" data-a="ngera">Gerar chave</button><button class="btn${testando?' busy':''}" data-a="ntest"${testando?' aria-busy="true"':''}>Testar servidor</button></div><p id="nteste" class="small soft" role="status" style="white-space:pre-line">${esc(mem.get('notasTeste')||'')}</p><p class="small soft">A chave fica só neste aparelho e no servidor.</p></div>`;
 };
 
 // ---------- Texto bíblico ----------
@@ -202,15 +206,18 @@ async function openChapter(goTo){
   sel.clear();closeSheet();mem.set('pos',pos);
   if(tab==='ler')mark();
   $('#where').textContent=Canon.name(pos[0])+' '+pos[1];$('#ver').textContent=transName();
+  const lento=setTimeout(()=>{if(no===loadNo)$('#text').innerHTML='<p class="soft carregando" role="status">Carregando o capítulo…</p>'},250);
   try{
-    if(!BUILTIN[trans]&&mode==='wait')return;
+    if(!BUILTIN[trans]&&mode==='wait'){clearTimeout(lento);return}
     const[b,x]=await Promise.all([bibleBook(pos[0]),inter?getInter(pos[0].toLowerCase()):null]);
-    if(no!==loadNo)return;
+    if(no!==loadNo){clearTimeout(lento);return}
     chapter=b[pos[1]-1]||[];book=x;
   }catch{
+    clearTimeout(lento);
     if(no!==loadNo)return;
     chapter=[];$('#text').innerHTML='<p>Não consegui abrir este livro. Confira a conexão.</p><div class="acts" style="margin-top:16px"><button class="btn main" data-a="retry">Tentar de novo</button>'+(inter?'<button class="btn" data-a="inter">Sair do interlinear</button>':'')+'</div>';return;
   }
+  clearTimeout(lento);
   $('#text').innerHTML=inter?interHTML():'<span class="num" aria-hidden="true">'+pos[1]+'</span>'+chapter.map((t,i)=>t?`<span class="v" role="button" tabindex="0" data-v="${i+1}"><sup>${i+1}</sup>${esc(t)}</span> `:'').join('');
   paint();
   $('#main').scrollTop=0;
@@ -297,7 +304,7 @@ async function lemmaDialog(e){
 }
 async function occDialog(k,n=30){
   const no=++wordNo;let x,o;
-  if(n===30)dialog(`<header><h3>Strong ${k}</h3>${closeBtn}</header><p class="soft">Procurando…</p>`);
+  if(n===30)dialog(`<header><h3>Strong ${k}</h3>${closeBtn}</header><p class="soft carregando" role="status">Procurando…</p>`);
   try{x=(await getInter('lex-'+lexOf(k)))[k];o=(await getInter('oc-'+lexOf(k)))[k]}catch{dialog(`<header><h3>Strong ${k}</h3>${closeBtn}</header><p>Não consegui carregar a lista. Confira a conexão.</p>`);return}
   const all=Object.entries(o[1]).flatMap(([b,l])=>l.map(r=>[b,Math.floor(r/1000),r%1000])),top=dlg.scrollTop;
   const t=await Promise.all(all.slice(0,n).map(r=>verseText(r).catch(()=>'')));
@@ -398,7 +405,7 @@ async function compareDialog(){
   const no=++cmpNo,ot=Canon.order[b]<39,head=`<header data-cmp="${no}"><h3>${esc(versesLabel(b,c,vs))}</h3>${closeBtn}</header>`;
   const mine=()=>dlg.open&&dlg.querySelector(`[data-cmp="${no}"]`),shown=dlg.open&&dlg.querySelector('[data-cmp]');
   // Ao somar ou tirar uma tradução, a janela continua como está até o texto chegar
-  if(shown)shown.dataset.cmp=no;else dialog(head+'<p class="soft" role="status">Carregando…</p>');
+  if(shown)shown.dataset.cmp=no;else dialog(head+'<p class="soft carregando" role="status">Carregando…</p>');
   let x,y;
   try{[x,y]=await Promise.all([getInter(b.toLowerCase()),getCmp(b.toLowerCase())])}
   catch{if(mine())dialog(head+'<p class="soft">Não consegui carregar os textos. Confira a conexão e tente de novo.</p>');return}
@@ -675,7 +682,7 @@ let openBook='';
 function drawBooks(){
   const el=$('#v-livros'),list=[...data.books].sort((a,b)=>a[1].d-b[1].d);
   const add=OFF?'<div class="acts"><button class="btn main" data-a="restore">Restaurar cópia</button><button class="btn" data-a="addfile">Adicionar PDF ou EPUB</button></div>':`<div class="acts"><button class="btn main" data-a="addfile">Adicionar PDF ou EPUB</button><button class="btn" data-a="photos">Fotografar páginas</button></div>`;
-  if(!list.length){el.innerHTML=mode==='wait'||(mode==='on'&&!loaded.has('books'))?'<h2>Livros</h2><p class="soft">Carregando…</p>':OFF?'<div class="empty"><h2>Traga seus livros comentados</h2><p>No app do Claude, gere os resumos, abra Ajustes e toque em Baixar cópia. Depois restaure o arquivo aqui.</p><button class="btn main" data-a="restore">Restaurar cópia</button><p class="soft">Também dá para adicionar um PDF ou EPUB aqui. Os versículos citados ficam marcados, sem resumo.</p><button class="btn" data-a="addfile">Adicionar PDF ou EPUB</button></div>':`<div class="empty"><h2>Seus livros comentam sua leitura</h2><p>Adicione um PDF ou EPUB. O app acha os versículos citados e marca cada um no texto. Depois o Claude resume o que o autor diz sobre eles.</p><button class="btn main" data-a="addfile">Adicionar PDF ou EPUB</button><button class="btn" data-a="photos">Fotografar páginas</button></div>`;return}
+  if(!list.length){el.innerHTML=mode==='wait'||(mode==='on'&&!loaded.has('books'))?'<h2>Livros</h2><p class="soft carregando" role="status">Carregando…</p>':OFF?'<div class="empty"><h2>Traga seus livros comentados</h2><p>No app do Claude, gere os resumos, abra Ajustes e toque em Baixar cópia. Depois restaure o arquivo aqui.</p><button class="btn main" data-a="restore">Restaurar cópia</button><p class="soft">Também dá para adicionar um PDF ou EPUB aqui. Os versículos citados ficam marcados, sem resumo.</p><button class="btn" data-a="addfile">Adicionar PDF ou EPUB</button></div>':`<div class="empty"><h2>Seus livros comentam sua leitura</h2><p>Adicione um PDF ou EPUB. O app acha os versículos citados e marca cada um no texto. Depois o Claude resume o que o autor diz sobre eles.</p><button class="btn main" data-a="addfile">Adicionar PDF ou EPUB</button><button class="btn" data-a="photos">Fotografar páginas</button></div>`;return}
   el.innerHTML=`<div class="head"><h2>Livros</h2>${add}</div>`+list.map(([id,b])=>{
     const s=stats(id),mine=run?.bk===id,pc=s.all?Math.round(s.ok/s.all*100):0,left=s.all-s.ok,on=openBook===id;
     return`<article class="book"><div class="bhead">${isCover(b.img)?`<button class="cover" data-a="cover" data-id="${id}" aria-label="Trocar a capa"><img src="${b.img}" alt=""></button>`:`<button class="cover none" data-a="cover" data-id="${id}">Adicionar capa</button>`}<div><h3>${esc(b.title)}</h3><p class="soft">${b.author?esc(b.author)+'. ':''}${plural(s.all,'referência','referências')}, ${s.d.toLocaleString('pt-BR')} ${s.d===1?'discutida':'discutidas'}. ${b.num==='hebrew'?'Numeração hebraica, convertida.':'Numeração das Bíblias em português.'}</p></div></div>
@@ -944,7 +951,7 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 let downloads=null;
 const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Conecte à internet, feche e abra de novo. Motivo: '+esc(window.OFFLINE.why||'desconhecido')+'.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p><p id="ustat" class="small soft" role="status">Versão ${VERSAO}.</p>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar agora</button>':'<button class="btn" data-a="fupd">Procurar atualização</button>'}</div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='28/12/2026, 2';
+const VERSAO='28/12/2026, 3';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}
@@ -1057,9 +1064,9 @@ const ACT={
   nsave(){const t=$('#ntext').value.trim();if(!t){$('#ntext').focus();return}const{id,b,c,v}=draft,old=id&&data.notes.get(id);put('notes',id||uid(),{b,c,v,t,d:Date.now(),tr:draft.tr||trans,...(old?.np?{np:old.np}:{}),...(old?.src?{src:old.src}:{}),pend:1});dlg.close();syncNotas(true)},
   ndel(){const np=data.notes.get(draft.id)?.np;if(np){const a=mem.get('notasApagar')||[];a.push(np);mem.set('notasApagar',a)}put('notes',draft.id,null);dlg.close();toast('Anotação apagada');syncNotas(true)},
   dclose:()=>dlg.close(),
-  ncfg(){const u=$('#nurl').value.trim().replace(/\/+$/,''),k=$('#nchave').value.trim();if(u&&!/^https:\/\/[^\s/]+/.test(u)){toast('O endereço precisa começar com https://');return}mem.set('notasURL',u);if(k)mem.set('notasChave',k);drawSettings();syncNotas(true)},
-  ntest:()=>testeServidor(),
-  nsync:()=>{if(!serv()){toast('Preencha o endereço e a chave primeiro.');return}syncNotas(true)},
+  ncfg(){const u=$('#nurl').value.trim().replace(/\/+$/,''),k=$('#nchave').value.trim();if(u&&!/^https:\/\/[^\s/]+/.test(u)){toast('O endereço precisa começar com https://');return}mem.set('notasURL',u);if(k)mem.set('notasChave',k);drawSettings();return syncNotas(true,true)},
+  ntest:()=>testando??=testeServidor().finally(()=>{testando=null;if(tab==='ajustes')drawSettings()}),
+  nsync:()=>{if(!serv()){toast('Preencha o endereço e a chave primeiro.');return}return syncNotas(true,true)},
   async ngera(){const k=[...crypto.getRandomValues(new Uint8Array(24))].map(b=>b.toString(16).padStart(2,'0')).join(''),e=$('#nchave');e.type='text';e.value=k;try{await navigator.clipboard.writeText(k);toast('Chave copiada. Cole no servidor e toque em Salvar.',7000)}catch{toast('Copie a chave do campo, cole no servidor e toque em Salvar.',7000)}},
   pbook(e){const b=e.dataset.b;if(COUNTS[b].length===1){dlg.close();goRef([b,1,0]);return}dialog(`<header><h3>${Canon.name(b)}</h3><button class="btn" data-a="pick">Voltar</button></header><div class="grid">${COUNTS[b].map((_,i)=>`<button data-a="goto" data-r="${b}.${i+1}.0">${i+1}</button>`).join('')}</div>`)},
   goto(e){if(dlg.open)dlg.close();goRef(toRef(e.dataset.r))},words,
@@ -1092,12 +1099,19 @@ const ACT={
   async deltrans2(e){const id=e.dataset.id;dlg.close();if(trans===id)useTrans('blivre');try{await put('trans',id,null);for(const k of Canon.ids)await put('bible',id+'-'+k,null)}catch{}},
   backup,restore(){$('#fback').value='';$('#fback').click()}
 };
+// Botão de uma ação que demora: mostra a roda girando e não aceita outro toque até ela terminar
+function ocupado(b,r){
+  if(!r||typeof r.then!=='function')return;
+  b.classList.add('busy');b.setAttribute('aria-busy','true');
+  const fim=()=>{b.classList.remove('busy');b.removeAttribute('aria-busy')};
+  r.then(fim,fim);
+}
 function toggleVerse(e){const v=+e.dataset.v;sheetChapter=false;sel.has(v)?sel.delete(v):sel.add(v);paint();drawSheet();if(sel.has(v)&&innerWidth<1000){const r=e.getBoundingClientRect(),lim=innerHeight*.46;if(r.top>lim)$('#main').scrollBy({top:r.top-lim*.5,behavior:'smooth'})}}
 document.addEventListener('click',ev=>{
   const t=ev.target.closest('[data-tab]'),a=ev.target.closest('[data-a]'),v=ev.target.closest('#text .v');
   // A chave do interlinear fecha o menu um instante depois, para dar tempo de ver ela mudar
   if(a?.closest('#menu .pop'))a.id==='inter'?setTimeout(closeMenu,350):closeMenu();
-  if(t){setTab(t.dataset.tab)}else if(a&&!a.disabled)ACT[a.dataset.a]?.(a);else if(v&&!String(getSelection()))toggleVerse(v);
+  if(t){setTab(t.dataset.tab)}else if(a&&!a.disabled&&a.getAttribute('aria-busy')!=='true')ocupado(a,ACT[a.dataset.a]?.(a));else if(v&&!String(getSelection()))toggleVerse(v);
 });
 document.addEventListener('keydown',ev=>{
   const v=ev.target.closest?.('#text .v');

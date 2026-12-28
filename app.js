@@ -1062,7 +1062,7 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 let downloads=null;
 const offlineHTML=()=>`<div class="set"><div class="cab"><h3>Sem internet</h3>${window.OFFLINE.ready?sinal('ok','O app abre sem internet'):window.OFFLINE.error?sinal('erro','Não consegui guardar o app no aparelho: '+(window.OFFLINE.why||'motivo desconhecido')+'. Conecte à internet, feche e abra de novo.'):sinal('vai','Guardando o app no aparelho')}</div>${window.OFFLINE.home?'':'<ol><li>No Safari, Compartilhar e Adicionar à Tela de Início.</li><li>Abra pelo ícone, com internet.</li></ol>'}<div class="opt"><span>Versão ${VERSAO}</span>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar</button>':`<button class="btn ico" data-a="fupd" aria-label="Procurar atualização" title="Procurar atualização">${IC.sinc}</button>`}</div></div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='28/12/2026, 12';
+const VERSAO='28/12/2026, 13';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}
@@ -1106,7 +1106,7 @@ function drawSettings(){
   const chave=(k,on,nome)=>`<button class="opt" data-a="iopt" data-k="${k}" data-v="${on?0:1}" role="switch" aria-checked="${on}"><span>${nome}</span><i class="chave" aria-hidden="true"></i></button>`;
   $('#v-ajustes').innerHTML=`<h2>Ajustes</h2>
   <div class="set"><h3>Texto</h3><div class="acts"><button class="btn" data-a="size" data-d="-1" aria-label="Diminuir texto">A−</button><button class="btn" data-a="size" data-d="1" aria-label="Aumentar texto">A+</button><span class="soft" style="align-self:center">${size} px</span></div><div class="seg"><button data-a="lines" data-l="" aria-pressed="${!lines}" aria-label="Texto corrido">${IC.corrido}</button><button data-a="lines" data-l="1" aria-pressed="${lines}" aria-label="Um versículo por linha">${IC.linhas}</button></div></div>
-  <div class="set"><h3>Interlinear</h3>${pronSeg()}${chave('strong',!!mem.get('strong'),'Número de Strong')}${OFF?`<button class="opt" data-a="idown"${saved()?' aria-label="Interlinear guardado no aparelho. Toque para baixar de novo"':''}><span>Para usar sem internet</span><span class="st">${saved()?`<span class="uso ok">${IC.check}</span>`:`${IC.baixar} 12 MB`}</span></button>`:''}</div>
+  <div class="set"><h3>Interlinear</h3>${pronSeg()}${chave('strong',!!mem.get('strong'),'Número de Strong')}${OFF?`<button class="opt" data-a="idown"${saved()?' aria-label="Interlinear guardado no aparelho. Toque para baixar de novo"':''}><span>Obter offline</span><span class="st">${saved()?`<span class="uso ok">${IC.check}</span>`:`${IC.baixar} 12 MB`}</span></button>`:''}</div>
   <div class="set"><h3>Aparência</h3><div class="seg">${[["dark","Escura",IC.lua],["light","Clara",IC.sol],["auto","Do aparelho",IC.auto]].map(([k,n,ic])=>`<button data-a="theme" data-t="${k}" aria-pressed="${(mem.get("theme")||"dark")===k}" aria-label="${n}" title="${n}">${ic}</button>`).join("")}</div></div>
   <div class="set"><div class="cab"><h3>Tradução</h3><span class="cab-d">${nuvem}${data.trans.size?`<button class="sinal edita" data-a="edtrad" aria-pressed="${editTrad}" aria-label="${editTrad?'Concluir':'Editar traduções'}">${editTrad?IC.check:IC.lapis}</button>`:''}</span></div>${transList(true)}<button class="btn" data-a="addbible">${IC.mais}Importar</button></div>
   ${OFF?notasHTML():''}

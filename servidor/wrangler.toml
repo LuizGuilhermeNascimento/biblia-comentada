@@ -8,3 +8,8 @@ compatibility_date = "2026-12-01"
 ALLOWED_ORIGIN = "https://luizguilhermenascimento.github.io"
 DATABASE_ID = "44318026de4b81e590b4f998d7d3535c"
 # Segredos (não ficam aqui): npx wrangler secret put NOTION_TOKEN e npx wrangler secret put APP_KEY
+
+# Armazenamento das traduções importadas (crie o namespace KV e troque o id)
+# [[kv_namespaces]]
+# binding = "TRADUCOES"
+# id = "<id do namespace>"

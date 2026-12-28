@@ -149,7 +149,10 @@ function syncNotas(agora,avisar){
     }catch(e){mem.set('notasSync',{...mem.get('notasSync'),erro:e?.message||String(e)})}
     finally{
       sincr=null;if(tab==='ajustes')drawSettings();
-      if(sincAviso&&!sincDe){sincAviso=0;const e=mem.get('notasSync')?.erro;toast(e?'Não consegui sincronizar: '+e:novas?(novas===1?'Sincronizado. 1 nota nova.':'Sincronizado. '+novas+' notas novas.'):'Notas sincronizadas.',e?7000:4000)}
+      const e=mem.get('notasSync')?.erro;
+      if(sincAviso&&!sincDe){sincAviso=0;toast(e?'Não consegui sincronizar: '+e:novas?(novas===1?'Sincronizado. 1 nota nova.':'Sincronizado. '+novas+' notas novas.'):'Notas sincronizadas.',e?7000:4000)}
+      else if(e&&e!==mem.get('notasErroVisto'))toast('Notas: '+e,7000);
+      mem.set('notasErroVisto',e||'');
       if(sincDe){sincDe=0;syncNotas(true)}
     }
   })();
@@ -192,42 +195,35 @@ function syncTraducoes(avisar){
       n=la.size;
     }catch(e){erro=tradSemServidor(e)}
     finally{
-      mem.set('tradSync',{em:Date.now(),erro,n});tradSinc=null;
+      mem.set('tradSync',{em:Date.now(),erro,n});tradSinc=null;mem.set('tradErroVisto',erro);
       if(tab==='ajustes')drawSettings();
       if(baixadas)toast(baixadas===1?'1 tradução baixada do servidor':baixadas+' traduções baixadas do servidor');
-      else if(avisar)toast(erro?'Traduções: '+erro:enviadas?plural(enviadas,'tradução enviada ao servidor.','traduções enviadas ao servidor.'):'Traduções em dia com o servidor.',erro?7000:4000);
+      else if(avisar||(erro&&erro!==mem.get('tradErroVisto')))toast(erro?'Traduções: '+erro:enviadas?plural(enviadas,'tradução enviada ao servidor.','traduções enviadas ao servidor.'):'Traduções em dia com o servidor.',erro?7000:4000);
     }
   })();
 }
-const tradHTML=()=>{
-  if(!OFF||!serv())return'';
-  const t=mem.get('tradSync');
-  return`<p class="small soft" role="status">${tradSinc?'<span class="carregando">Conferindo as traduções no servidor…</span>':t?.erro?'Traduções no servidor: '+esc(t.erro)+'.':t?.em?plural(t.n,'tradução guardada','traduções guardadas')+' no seu servidor. Elas voltam sozinhas em outro aparelho.':'As traduções importadas vão para o seu servidor e voltam sozinhas em outro aparelho.'}</p>`;
-};
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncNotas()});
 // Teste em passos, para achar onde a conexão falha sem precisar do console do Safari
 async function testeServidor(){
-  const s=serv(),linhas=[],diz=t=>{linhas.push(t);mem.set('notasTeste',linhas.join('\n'));const e=$('#nteste');if(e)e.textContent=linhas.join('\n')};
+  const s=serv(),falha=t=>toast('Teste do servidor: '+t,9000);
   if(!s){toast('Preencha o endereço e a chave primeiro.');return}
-  diz('Versão do app: '+VERSAO+'. Endereço: '+s.u+'/notas');
   let r;
   try{r=await fetch(s.u+'/notas')}
-  catch(e){diz('1. Falhou: não alcancei o servidor ('+(e?.message||e)+'). Confira o endereço e, no servidor, se ALLOWED_ORIGIN é exatamente '+location.origin+'.');return}
-  diz('1. Servidor alcançado, respondeu '+r.status+(r.status===401?' (esperado sem a chave).':'.'));
+  catch(e){falha('não alcancei o servidor. Confira o endereço e, na Cloudflare, se ALLOWED_ORIGIN é exatamente '+location.origin+'.');return}
   try{r=await fetch(s.u+'/notas',{headers:{'X-App-Key':s.k}})}
-  catch(e){diz('2. Falhou: o navegador bloqueou o pedido com a chave ('+(e?.message||e)+'). O servidor não está liberando o app (CORS): confira ALLOWED_ORIGIN e se o código novo foi publicado.');return}
+  catch(e){falha('o navegador bloqueou o pedido com a chave. Confira ALLOWED_ORIGIN e se o código novo do servidor foi publicado.');return}
   const j=await r.json().catch(()=>({}));
-  if(r.status===401){diz('2. Falhou: a chave do app não confere com a APP_KEY do servidor.');return}
-  if(!r.ok){diz('2. Falhou no Notion: '+(j.erro||'erro '+r.status)+'.');return}
-  diz('2. Tudo certo: o Notion tem '+plural((j.notas||[]).length,'nota.','notas.'));
-  try{const t=await api(s,'/traducoes');diz('3. Traduções: '+plural((t.traducoes||[]).length,'guardada no servidor.','guardadas no servidor.'))}
-  catch(e){diz('3. Traduções: '+tradSemServidor(e)+'.')}
+  if(r.status===401){falha('a chave do app não confere com a APP_KEY do servidor.');return}
+  if(!r.ok){falha((j.erro||'o servidor respondeu '+r.status)+'.');return}
+  let tr='';
+  try{const t=await api(s,'/traducoes');tr=' e '+plural((t.traducoes||[]).length,'tradução guardada','traduções guardadas')}
+  catch(e){tr=', mas as traduções não: '+tradSemServidor(e)}
+  toast('Servidor funcionando: '+plural((j.notas||[]).length,'nota','notas')+' no Notion'+tr+'.',7000);
   syncNotas(true);syncTraducoes();
 }
 const notasHTML=()=>{
-  const s=mem.get('notasSync'),url=mem.get('notasURL')||'',tem=!!mem.get('notasChave'),pend=[...data.notes.values()].filter(n=>n.pend||!n.np).length;
-  const quando=s?.em?'Última sincronização: '+(x=>x==='agora'?x:'há '+x)(ago(s.em))+'.':'';
-  return`<div class="set"><h3>Notas no Notion</h3><p>Suas notas e as que você dita ao Claude ficam na base Notas da Bíblia do Notion. Aqui elas continuam disponíveis sem internet.</p><p class="small soft" role="status">${!url||!tem?'Ainda não ligado ao servidor.':sincr?'<span class="carregando">Sincronizando…</span>':s?.erro?esc(s.erro):quando} ${url&&tem&&pend?plural(pend,'nota esperando envio.','notas esperando envio.'):''}</p><label class="f">Endereço do servidor<input id="nurl" type="text" placeholder="https://biblia-notas.….workers.dev" value="${esc(url)}" autocomplete="off" autocapitalize="off" spellcheck="false"></label><label class="f">Chave do app<input id="nchave" type="password" placeholder="${tem?'Guardada. Escreva outra para trocar':'A mesma chave do servidor'}" autocomplete="off" autocapitalize="off" spellcheck="false"></label><div class="acts"><button class="btn main" data-a="ncfg">Salvar</button><button class="btn${sincr?' busy':''}" data-a="nsync"${sincr?' aria-busy="true"':''}>Sincronizar agora</button><button class="btn" data-a="ngera">Gerar chave</button><button class="btn${testando?' busy':''}" data-a="ntest"${testando?' aria-busy="true"':''}>Testar servidor</button></div><p id="nteste" class="small soft" role="status" style="white-space:pre-line">${esc(mem.get('notasTeste')||'')}</p><p class="small soft">A chave fica só neste aparelho e no servidor.</p></div>`;
+  const url=mem.get('notasURL')||'',tem=!!mem.get('notasChave');
+  return`<div class="set"><h3>Notas no Notion</h3><p>Suas notas e as que você dita ao Claude ficam na base Notas da Bíblia do Notion. Aqui elas continuam disponíveis sem internet.</p><label class="f">Endereço do servidor<input id="nurl" type="text" placeholder="https://biblia-notas.….workers.dev" value="${esc(url)}" autocomplete="off" autocapitalize="off" spellcheck="false"></label><label class="f">Chave do app<input id="nchave" type="password" placeholder="${tem?'Guardada. Escreva outra para trocar':'A mesma chave do servidor'}" autocomplete="off" autocapitalize="off" spellcheck="false"></label><div class="acts"><button class="btn main" data-a="ncfg">Salvar</button><button class="btn${sincr?' busy':''}" data-a="nsync"${sincr?' aria-busy="true"':''}>Sincronizar agora</button><button class="btn" data-a="ngera">Gerar chave</button><button class="btn${testando?' busy':''}" data-a="ntest"${testando?' aria-busy="true"':''}>Testar servidor</button></div><p class="small soft">A chave fica só neste aparelho e no servidor.</p></div>`;
 };
 
 // ---------- Texto bíblico ----------
@@ -1054,28 +1050,31 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 
 // ---------- Ajustes ----------
 let downloads=null;
-const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Conecte à internet, feche e abra de novo. Motivo: '+esc(window.OFFLINE.why||'desconhecido')+'.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p><p id="ustat" class="small soft" role="status">Versão ${VERSAO}.</p>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar agora</button>':'<button class="btn" data-a="fupd">Procurar atualização</button>'}</div>`;
+const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Conecte à internet, feche e abra de novo. Motivo: '+esc(window.OFFLINE.why||'desconhecido')+'.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p><p class="small soft">Versão ${VERSAO}.</p>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar agora</button>':'<button class="btn" data-a="fupd">Procurar atualização</button>'}</div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='28/12/2026, 10';
+const VERSAO='28/12/2026, 11';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}
 });
 async function findUpdate(btn){
-  btn.disabled=true;const e=$('#ustat');e.textContent='Procurando…';
-  try{const r=await window.OFFLINE.check?.();if(r?.installing||r?.waiting||window.OFFLINE.update)e.textContent='Baixando a versão nova. O app recarrega sozinho ou mostra um botão no topo.';else{e.textContent='Você já está na versão mais recente que o site oferece. Uma publicação nova pode levar até 10 minutos para chegar.';btn.disabled=false}}
-  catch{e.textContent='Não consegui procurar. Confira a conexão.';btn.disabled=false}
+  btn.disabled=true;btn.classList.add('busy');
+  try{const r=await window.OFFLINE.check?.();if(r?.installing||r?.waiting||window.OFFLINE.update)toast('Baixando a versão nova. O app recarrega sozinho ou mostra um botão no topo.',6000);else toast('Você já está na versão mais recente. Uma publicação nova pode levar até 10 minutos para chegar.',6000)}
+  catch{toast('Não consegui procurar. Confira a conexão.',6000)}
+  finally{btn.disabled=false;btn.classList.remove('busy')}
 }
 addEventListener('offline-status',()=>{if(tab==='ajustes')drawSettings();if(OFF)homeNote()});
 const homeNote=()=>{if(OFF&&!window.OFFLINE.home)banner('Antes de marcar qualquer coisa, adicione o app à Tela de Início e abra pelo ícone. O que você marcar aqui no Safari pode não aparecer lá.')};
-const transList=apaga=>[...Object.entries(BUILTIN).map(([id,t])=>[id,t.name]),...[...data.trans].map(([id,t])=>[id,t.name])].map(([id,n])=>`<div class="opt"><button class="opt" data-a="trans" data-id="${esc(id)}" aria-pressed="${trans===id}"><span>${esc(n)}</span>${trans===id?'<b style="color:var(--key)">Em uso</b>':''}</button>${BUILTIN[id]||!apaga?'':`<button class="btn bad" data-a="deltrans" data-id="${esc(id)}">Apagar</button>`}</div>`).join('');
+// Em Ajustes, o botão Editar mostra o círculo vermelho para remover cada tradução importada
+let editTrad=false;
+const transList=apaga=>{const ed=apaga&&editTrad&&data.trans.size;return[...Object.entries(BUILTIN).map(([id,t])=>[id,t.name]),...[...data.trans].map(([id,t])=>[id,t.name])].map(([id,n])=>`<div class="opt">${ed?BUILTIN[id]?'<span class="menos vazio"></span>':`<button class="menos" data-a="deltrans" data-id="${esc(id)}" aria-label="Remover ${esc(n)}"></button>`:''}<button class="opt" data-a="trans" data-id="${esc(id)}" aria-pressed="${trans===id}"><span>${esc(n)}</span>${trans===id?'<b style="color:var(--key)">Em uso</b>':''}</button></div>`).join('')};
 function drawSettings(){
   const size=mem.get('size')||20,lines=!!mem.get('lines');
   $('#v-ajustes').innerHTML=`<h2>Ajustes</h2>
   <div class="set"><h3>Texto</h3><div class="acts"><button class="btn" data-a="size" data-d="-1" aria-label="Diminuir texto">A−</button><button class="btn" data-a="size" data-d="1" aria-label="Aumentar texto">A+</button><span class="soft" style="align-self:center">${size} px</span></div><div class="seg"><button data-a="lines" data-l="" aria-pressed="${!lines}">Texto corrido</button><button data-a="lines" data-l="1" aria-pressed="${lines}">Um por linha</button></div></div>
-  <div class="set"><h3>Interlinear</h3><p>No botão de ferramentas, no topo da leitura, ligue o <b>Interlinear</b> para ver o hebraico e o grego com a tradução de cada palavra. Toque em uma palavra para ver a gramática e onde mais ela aparece.</p><p><b>Escrita em letras latinas</b></p>${pronSeg()}${[['strong','Número de Strong',!!mem.get('strong')]].map(([k,n,on])=>`<button class="opt" data-a="iopt" data-k="${k}" data-v="${on?0:1}" aria-pressed="${on}"><span>${n}</span><b style="color:var(--${on?'key':'soft'})">${on?'Mostrando':'Oculto'}</b></button>`).join('')}${OFF?`<p id="istat" class="soft" role="status">${saved()?'O interlinear e a comparação estão guardados neste aparelho.':'Cada livro que você abrir no interlinear ou em Comparar fica guardado. Para ter todos sem internet, baixe agora (cerca de 12 MB).'}</p><button class="btn" data-a="idown">${saved()?'Baixar de novo':'Baixar para usar sem internet'}</button>`:''}</div>
+  <div class="set"><h3>Interlinear</h3><p>No botão de ferramentas, no topo da leitura, ligue o <b>Interlinear</b> para ver o hebraico e o grego com a tradução de cada palavra. Toque em uma palavra para ver a gramática e onde mais ela aparece.</p><p><b>Escrita em letras latinas</b></p>${pronSeg()}${[['strong','Número de Strong',!!mem.get('strong')]].map(([k,n,on])=>`<button class="opt" data-a="iopt" data-k="${k}" data-v="${on?0:1}" aria-pressed="${on}"><span>${n}</span><b style="color:var(--${on?'key':'soft'})">${on?'Mostrando':'Oculto'}</b></button>`).join('')}${OFF?`<p class="soft">${saved()?'O interlinear e a comparação estão guardados neste aparelho.':'Cada livro que você abrir no interlinear ou em Comparar fica guardado. Para ter todos sem internet, baixe agora (cerca de 12 MB). Mantenha esta tela aberta enquanto baixa.'}</p><button class="btn" data-a="idown">${saved()?'Baixar de novo':'Baixar para usar sem internet'}</button>`:''}</div>
   <div class="set"><h3>Aparência</h3><div class="seg">${[["dark","Escura"],["light","Clara"],["auto","Do aparelho"]].map(([k,n])=>`<button data-a="theme" data-t="${k}" aria-pressed="${(mem.get("theme")||"dark")===k}">${n}</button>`).join("")}</div></div>
-  <div class="set"><h3>Tradução</h3>${transList(true)}<button class="btn" data-a="addbible">Importar outra tradução</button><p class="small soft">Aceita JSON com 66 livros ou Zefania XML. ${OFF?serv()?'O texto fica neste aparelho e no seu servidor, nunca no site do app.':'O arquivo fica só neste aparelho. Ligue o servidor, em Notas no Notion, para ele voltar sozinho em outro aparelho.':'O arquivo fica só na sua conta.'}</p>${tradHTML()}</div>
+  <div class="set"><div class="cab"><h3>Tradução</h3>${data.trans.size?`<button class="edita" data-a="edtrad" aria-pressed="${editTrad}">${editTrad?'OK':'Editar'}</button>`:''}</div>${transList(true)}<button class="btn" data-a="addbible">Importar outra tradução</button><p class="small soft">Aceita JSON com 66 livros ou Zefania XML. ${OFF?serv()?'O texto fica neste aparelho e no seu servidor, nunca no site do app.':'O arquivo fica só neste aparelho. Ligue o servidor, em Notas no Notion, para ele voltar sozinho em outro aparelho.':'O arquivo fica só na sua conta.'}</p></div>
   ${OFF?notasHTML():''}
   ${OFF?offlineHTML():`<div class="set"><h3>Colocar na Tela de Início do iPhone</h3><ol><li>Abra o link deste app no Safari e entre na sua conta do Claude.</li><li>Toque em Compartilhar e depois em Adicionar à Tela de Início.</li><li>Deixe ligada a opção Abrir como App, se ela aparecer, e toque em Adicionar.</li></ol><claude-share></claude-share><p class="small soft">O app precisa de internet para abrir.</p></div>`}
   <div class="set"><h3>Cópia de segurança</h3><div class="acts"><button class="btn" data-a="backup" ${downloads?'':'hidden'}>Baixar cópia</button><button class="btn" data-a="restore">Restaurar cópia</button></div><p class="small soft">Inclui destaques, notas, livros e traduções importadas. Restaurar acrescenta ao que já existe e atualiza os resumos dos livros, sem apagar nada.</p></div>
@@ -1085,12 +1084,12 @@ function drawSettings(){
 const saved=()=>mem.get('interSaved')===LEXV+'b'&&mem.get('cmpSaved')===CMPV;
 async function saveInter(btn){
   btn.disabled=true;const t=[...[...Canon.ids.map(i=>i.toLowerCase()),...LEX.flatMap(x=>['lex-'+x,'oc-'+x])].map(interURL),...Canon.ids.map(i=>cmpURL(i.toLowerCase()))],total=t.length;let n=0;
-  const say=m=>{const e=$('#istat');if(e)e.textContent=m};
+  const say=m=>{btn.textContent=m};
   try{
-    const next=async()=>{while(t.length){const r=await fetch(t.shift());if(!r.ok)throw 0;await r.arrayBuffer();say(`Baixando… ${Math.round(++n/total*100)}%. Mantenha esta tela aberta.`)}};
+    const next=async()=>{while(t.length){const r=await fetch(t.shift());if(!r.ok)throw 0;await r.arrayBuffer();say(`Baixando ${Math.round(++n/total*100)}%`)}};
     await Promise.all([next(),next(),next()]);
     mem.set('interSaved',LEXV+'b');mem.set('cmpSaved',CMPV);if(tab==='ajustes')drawSettings();toast('Textos guardados no aparelho');
-  }catch{t.length=0;say('O download parou. Confira a conexão e tente de novo. O que já baixou está guardado.');btn.disabled=false}
+  }catch{t.length=0;say('Tentar de novo');toast('O download parou. Confira a conexão e tente de novo. O que já baixou está guardado.',7000);btn.disabled=false}
 }
 async function importBible(file){
   if(!canSave())return;
@@ -1218,8 +1217,9 @@ const ACT={
   trans(e){if(dlg.open)dlg.close();useTrans(e.dataset.id)},
   vers:()=>dialog(`<header><h3>Tradução</h3>${closeBtn}</header><div>${transList()}</div>`),
   addbible(){$('#fbible').value='';$('#fbible').click()},
+  edtrad(){editTrad=!editTrad;drawSettings()},
   deltrans(e){ask('Apagar esta tradução?',OFF&&serv()?'Ela sai deste aparelho e do seu servidor. Você pode importar o arquivo de novo depois.':'Você pode importar o arquivo de novo depois.',`data-a="deltrans2" data-id="${e.dataset.id}"`,'Apagar')},
-  async deltrans2(e){const id=e.dataset.id;dlg.close();if(trans===id)useTrans('blivre');if(OFF&&serv()){mem.set('tradApagar',[...new Set([...(mem.get('tradApagar')||[]),id])]);syncTraducoes()}try{await put('trans',id,null);for(const k of Canon.ids)await put('bible',id+'-'+k,null)}catch{}},
+  async deltrans2(e){const id=e.dataset.id;dlg.close();if(trans===id)useTrans('blivre');if(OFF&&serv()){mem.set('tradApagar',[...new Set([...(mem.get('tradApagar')||[]),id])]);syncTraducoes()}try{await put('trans',id,null);for(const k of Canon.ids)await put('bible',id+'-'+k,null)}catch{}if(!data.trans.size)editTrad=false;if(tab==='ajustes')drawSettings()},
   backup,restore(){$('#fback').value='';$('#fback').click()}
 };
 // Botão de uma ação que demora: mostra a roda girando e não aceita outro toque até ela terminar

@@ -15,9 +15,11 @@ const NOTION = 'https://api.notion.com/v1/';
 export default {
   async fetch(req, env) {
     const origin = req.headers.get('Origin') || '';
-    const allowed = String(env.ALLOWED_ORIGIN || '').split(',').map(s => s.trim()).filter(Boolean);
+    // Tolera aspas, espaços e barra no fim do valor colado no painel; sem valor, usa o endereço do app
+    const allowed = String(env.ALLOWED_ORIGIN || 'https://luizguilhermenascimento.github.io').split(',')
+      .map(s => s.trim().replace(/^["']+|["']+$/g, '').replace(/\/+$/, '').toLowerCase()).filter(Boolean);
     const cors = {
-      'Access-Control-Allow-Origin': allowed.includes(origin) ? origin : allowed[0] || 'null',
+      'Access-Control-Allow-Origin': allowed.includes(origin.toLowerCase()) ? origin : allowed[0] || 'null',
       'Access-Control-Allow-Methods': 'GET,POST,PATCH,DELETE,OPTIONS',
       // O Safari do iPhone acrescenta Cache-Control e Pragma a alguns pedidos; sem liberar esses
       // cabeçalhos, a checagem de CORS falha e o app vê só "sem conexão"
@@ -27,6 +29,10 @@ export default {
     };
     const out = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
+    // Diagnóstico sem chave: mostra só a configuração pública, nunca as notas nem os segredos
+    if (req.method === 'GET' && new URL(req.url).pathname.replace(/\/+$/, '') === '/saude') {
+      return out({ versao: '28/12/2026', origensLiberadas: allowed, origemDoPedido: origin || null, temChaveDoApp: !!env.APP_KEY, temChaveDoNotion: !!env.NOTION_TOKEN, temBase: !!env.DATABASE_ID });
+    }
     if (!env.APP_KEY || !env.NOTION_TOKEN || !env.DATABASE_ID) return out({ erro: 'o servidor está sem configuração' }, 500);
     if (!same((req.headers.get('X-App-Key') || '').trim(), String(env.APP_KEY).trim())) return out({ erro: 'chave do app errada' }, 401);
     const m = new URL(req.url).pathname.match(/^\/notas(?:\/([0-9a-f-]{32,36}))?\/?$/i);

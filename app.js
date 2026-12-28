@@ -644,7 +644,7 @@ function marcasDasNotas(){
   for(const n of data.notes.values()){const k=n.b+'-'+n.c;if(!m.has(k))m.set(k,{v:{}});for(const v of n.v)m.get(k).v[v]=corDe(n)}
   return m;
 }
-let filter='',noteBook='',busca='';
+let filter='',noteBook='',busca='',buscaTags=[],buscaModo='todas';
 const ago=d=>{const m=(Date.now()-d)/6e4,day=m/1440;return m<1?'agora':m<60?Math.floor(m)+' min':day<1?Math.floor(m/60)+' h':day<7?Math.floor(day)+'d':day<30?Math.floor(day/7)+' sem':day<365?Math.floor(day/30)+(day<60?' mês':' meses'):Math.floor(day/365)+(day<730?' ano':' anos')};
 // Cartões: referência, versículo na tradução em que foi marcado e, no destaque, a cor
 const trOf=t=>t&&(BUILTIN[t]||data.trans.has(t))?t:trans;
@@ -677,23 +677,36 @@ function realce(s,termos){
   let out='',at=0;for(const[a,b]of m){out+=esc(s.slice(at,a))+'<mark class="achado">'+esc(s.slice(a,b))+'</mark>';at=b}
   return out+esc(s.slice(at));
 }
-const notaBate=(n,termos)=>{if(!termos.length)return true;const h=semAcento(n.t||'')+'\n'+semAcento(versesLabel(n.b,n.c,[...n.v].sort((a,b)=>a-b))+' '+Canon.name(n.b));return termos.every(t=>h.includes(t))};
+const notaBate=(n,termos)=>{if(!termos.length)return true;const h=semAcento(n.t||'')+'\n'+semAcento(versesLabel(n.b,n.c,[...n.v].sort((a,b)=>a-b))+' '+Canon.name(n.b));return buscaModo==='qualquer'?termos.some(t=>h.includes(t)):termos.every(t=>h.includes(t))};
 const notaCard=([id,n],termos=[])=>{const v=[...n.v].sort((a,b)=>a-b);if(!Array.isArray(termos))termos=[];return card({...n,v,tr:trOf(n.tr)},{key:'a anotação',color:corDe(n),refHtml:termos.length?realce(versesLabel(n.b,n.c,v),termos):'',extra:`<button class="nbody" data-a="note" data-id="${esc(id)}">${n.t?realce(n.t,termos.filter(t=>t.length>1)):'<span class="soft">Sem texto. Toque para escrever.</span>'}</button>`,edit:`data-a="note" data-id="${esc(id)}"`})};
 function drawMarks(){
   const el=$('#v-marcas'),head='<h2>Anotações</h2>';
   const all=[...data.notes].sort((a,b)=>b[1].d-a[1].d),books=Canon.ids.filter(b=>all.some(([,n])=>n.b===b));
   if(!all.length){el.innerHTML=head+'<p class="soft">Toque em um ou mais versículos na leitura e escolha Anotar. A nota destaca os versículos em cinza, e você pode trocar a cor.</p>';return}
   if(!books.includes(noteBook))noteBook='';
-  el.innerHTML=head+`<div class="busca"><input id="nbusca" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Buscar nas anotações" aria-label="Buscar nas anotações" value="${esc(busca)}">${busca?'<button class="limpa" data-a="limpabusca" aria-label="Limpar a busca">×</button>':''}</div><div class="dots" style="margin-bottom:12px"><button class="btn" data-a="filter" data-c="" aria-pressed="${!filter}">Todas</button>${colorDots('filter',filter,'',c=>'Só '+CORES[c].toLowerCase())}</div>`+bookSelect(books,noteBook)+'<div id="nlista"></div>';
+  el.innerHTML=head+`<div class="busca"><div class="campo"><input id="nbusca" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Buscar nas anotações" aria-label="Buscar nas anotações. Espaço ou vírgula guarda a palavra." value="${esc(busca)}"><button class="limpa" data-a="limpabusca" aria-label="Limpar a busca" ${busca||buscaTags.length?'':'hidden'}>×</button></div><div id="ntags" class="tags"></div><div id="nmodo"></div></div><div class="dots" style="margin-bottom:12px"><button class="btn" data-a="filter" data-c="" aria-pressed="${!filter}">Todas</button>${colorDots('filter',filter,'',c=>'Só '+CORES[c].toLowerCase())}</div>`+bookSelect(books,noteBook)+'<div id="nlista"></div>';
   $('#mbook').onchange=e=>{noteBook=e.target.value;drawMarks()};
-  drawNoteList();
+  drawTags();drawNoteList();
 }
 let buscaTimer=0;
+// Palavras guardadas viram etiquetas; a busca usa as etiquetas e o que está sendo digitado
+const termosBusca=()=>termosDe([...buscaTags,busca].join(' '));
+function drawTags(){
+  const t=$('#ntags'),m=$('#nmodo'),x=document.querySelector('.busca .limpa');if(!t)return;
+  t.innerHTML=buscaTags.map((w,i)=>`<button class="tag" data-a="tirartag" data-i="${i}" aria-label="Tirar ${esc(w)} da busca">${esc(w)}<span aria-hidden="true">×</span></button>`).join('');
+  t.hidden=!buscaTags.length;
+  const n=termosBusca().length;
+  m.innerHTML=n>1?`<div class="seg modo" role="group" aria-label="Como juntar as palavras"><button data-a="modobusca" data-m="todas" aria-pressed="${buscaModo==='todas'}">Todas as palavras</button><button data-a="modobusca" data-m="qualquer" aria-pressed="${buscaModo==='qualquer'}">Qualquer uma</button></div>`:'';
+  if(x)x.hidden=!(busca||buscaTags.length);
+}
+function guardarPalavras(texto){
+  for(const w of texto.split(/[\s,;]+/).map(x=>x.trim()).filter(Boolean))if(!buscaTags.some(t=>semAcento(t)===semAcento(w)))buscaTags.push(w);
+}
 function drawNoteList(){
   const el=$('#nlista');if(!el)return;
-  const termos=termosDe(busca);
+  const termos=termosBusca();
   const l=[...data.notes].sort((a,b)=>b[1].d-a[1].d).filter(([,n])=>(!filter||corDe(n)===filter)&&(!noteBook||n.b===noteBook)&&notaBate(n,termos));
-  const conta=termos.length?`<p class="small soft" role="status">${l.length?plural(l.length,'anotação encontrada','anotações encontradas'):'Nenhuma anotação com '+esc('“'+busca.trim()+'”')+'.'}</p>`:'';
+  const conta=termos.length?`<p class="small soft" role="status">${l.length?plural(l.length,'anotação encontrada','anotações encontradas'):'Nenhuma anotação com '+(buscaModo==='qualquer'&&termos.length>1?'alguma dessas palavras':termos.length>1?'todas essas palavras':esc('“'+[...buscaTags,busca].join(' ').trim()+'”'))+'.'}</p>`:'';
   el.innerHTML=conta+(l.slice(0,400).map(x=>notaCard(x,termos)).join('')||(termos.length?'':'<p class="soft">Nenhuma anotação com esse filtro.</p>'))+(l.length>400?'<p class="soft">Mostrando 400. Filtre por cor ou livro, ou busque uma palavra, para ver as outras.</p>':'');
   fillCards(el);
 }
@@ -1114,7 +1127,9 @@ const ACT={
   pbook(e){const b=e.dataset.b;if(COUNTS[b].length===1){dlg.close();goRef([b,1,0]);return}dialog(`<header><h3>${Canon.name(b)}</h3><button class="btn" data-a="pick">Voltar</button></header><div class="grid">${COUNTS[b].map((_,i)=>`<button data-a="goto" data-r="${b}.${i+1}.0">${i+1}</button>`).join('')}</div>`)},
   goto(e){if(dlg.open)dlg.close();goRef(toRef(e.dataset.r))},words,
   filter(e){filter=e.dataset.c;drawMarks()},
-  limpabusca(){busca='';drawMarks();$('#nbusca')?.focus()},
+  limpabusca(){busca='';buscaTags=[];drawMarks();$('#nbusca')?.focus()},
+  tirartag(e){buscaTags.splice(+e.dataset.i,1);drawTags();drawNoteList();$('#nbusca')?.focus()},
+  modobusca(e){buscaModo=e.dataset.m;drawTags();drawNoteList()},
   addfile(){$('#fbook').value='';$('#fbook').click()},addbook:addBook,analyze:e=>analyze(e.dataset.id),stop:stopRun,
   refs(e){openBook=openBook===e.dataset.id?'':e.dataset.id;drawBooks()},
   photos:e=>{if(canSave())photoDialog(e.dataset.id)},
@@ -1160,13 +1175,19 @@ document.addEventListener('click',ev=>{
 document.addEventListener('keydown',ev=>{
   const v=ev.target.closest?.('#text .v');
   if(v&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();toggleVerse(v)}
+  else if(ev.target.id==='nbusca'&&ev.key==='Enter'){ev.preventDefault();if(busca.trim()){guardarPalavras(busca);busca='';ev.target.value=''}drawTags();clearTimeout(buscaTimer);drawNoteList()}
+  else if(ev.target.id==='nbusca'&&ev.key==='Backspace'&&!ev.target.value&&buscaTags.length){buscaTags.pop();drawTags();drawNoteList()}
   else if(ev.key==='Escape'&&!$('#menu').hidden)closeMenu();
   else if(ev.key==='Escape'&&!dlg.open&&!$('#sheet').hidden)ACT.close();
   else if(tab==='ler'&&!dlg.open&&!ev.target.matches?.('input,textarea,select')){if(ev.key==='ArrowLeft')step(-1);if(ev.key==='ArrowRight')step(1)}
 });
 document.addEventListener('input',ev=>{
   if(ev.target.id==='q')pickInput(ev.target.value.trim());
-  if(ev.target.id==='nbusca'){busca=ev.target.value;const b=ev.target.parentNode.querySelector('.limpa');if(!busca&&b)b.remove();else if(busca&&!b)ev.target.insertAdjacentHTML('afterend','<button class="limpa" data-a="limpabusca" aria-label="Limpar a busca">×</button>');clearTimeout(buscaTimer);buscaTimer=setTimeout(drawNoteList,160)}
+  if(ev.target.id==='nbusca'){
+    let v=ev.target.value;const m=v.match(/^(.*)[\s,;]([^\s,;]*)$/s);
+    if(m&&m[1].trim()){guardarPalavras(m[1]);v=m[2];ev.target.value=v}else if(m&&!m[1].trim()){v=m[2];ev.target.value=v}
+    busca=v;drawTags();clearTimeout(buscaTimer);buscaTimer=setTimeout(drawNoteList,160);
+  }
 });
 $('#fcover').onchange=e=>e.target.files[0]&&setCover(e.target.files[0]);
 $('#fbook').onchange=e=>e.target.files[0]&&importFile(e.target.files[0]);

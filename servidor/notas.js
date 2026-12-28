@@ -11,6 +11,9 @@
 //   PATCH /notas/:id      muda uma nota
 //   DELETE /notas/:id     manda uma nota para a lixeira do Notion
 const NOTION = 'https://api.notion.com/v1/';
+// Cor do destaque: chave no app e nome na base do Notion
+const CORES = { gray: 'Cinza', yellow: 'Amarelo', green: 'Verde', blue: 'Azul', pink: 'Rosa', orange: 'Laranja' };
+const COR_DO_NOME = Object.fromEntries(Object.entries(CORES).map(([k, v]) => [v, k]));
 
 export default {
   async fetch(req, env) {
@@ -31,7 +34,7 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     // Diagnóstico sem chave: mostra só a configuração pública, nunca as notas nem os segredos
     if (req.method === 'GET' && new URL(req.url).pathname.replace(/\/+$/, '') === '/saude') {
-      return out({ versao: '28/12/2026', origensLiberadas: allowed, origemDoPedido: origin || null, temChaveDoApp: !!env.APP_KEY, temChaveDoNotion: !!env.NOTION_TOKEN, temBase: !!env.DATABASE_ID });
+      return out({ versao: '28/12/2026, cor', origensLiberadas: allowed, origemDoPedido: origin || null, temChaveDoApp: !!env.APP_KEY, temChaveDoNotion: !!env.NOTION_TOKEN, temBase: !!env.DATABASE_ID });
     }
     if (!env.APP_KEY || !env.NOTION_TOKEN || !env.DATABASE_ID) return out({ erro: 'o servidor está sem configuração' }, 500);
     if (!same((req.headers.get('X-App-Key') || '').trim(), String(env.APP_KEY).trim())) return out({ erro: 'chave do app errada' }, 401);
@@ -130,7 +133,8 @@ function fromPage(p) {
     t: text(P['Texto']?.rich_text),
     d: Date.parse(P['Data']?.date?.start || '') || Date.parse(p.created_time) || 0,
     tr: P['Tradução']?.select?.name || 'blivre',
-    src: P['Origem']?.select?.name === 'Claude' ? 'claude' : 'app'
+    src: P['Origem']?.select?.name === 'Claude' ? 'claude' : 'app',
+    cor: COR_DO_NOME[P['Cor']?.select?.name] || 'gray'
   };
 }
 
@@ -138,10 +142,10 @@ function check(n) {
   if (!n || typeof n !== 'object') return null;
   const ok = /^[1-3A-Z]{3}$/.test(n.b) && Number.isInteger(n.c) && n.c >= 1 && n.c <= 150 &&
     Array.isArray(n.v) && n.v.length >= 1 && n.v.length <= 300 && n.v.every(x => Number.isInteger(x) && x >= 1 && x <= 200) &&
-    typeof n.t === 'string' && n.t.trim() && n.t.length <= 190000 && Number.isFinite(n.d) &&
+    typeof n.t === 'string' && n.t.length <= 190000 && Number.isFinite(n.d) &&
     /^[\w-]{1,60}$/.test(n.tr || 'blivre');
   if (!ok) return null;
-  return { b: n.b, c: n.c, v: [...new Set(n.v)].sort((a, b) => a - b), t: n.t.trim(), d: n.d, tr: n.tr || 'blivre', src: n.src === 'claude' ? 'claude' : 'app', app: String(n.app || '').slice(0, 60), ref: String(n.ref || '').slice(0, 200) };
+  return { b: n.b, c: n.c, v: [...new Set(n.v)].sort((a, b) => a - b), t: n.t.trim(), d: n.d, tr: n.tr || 'blivre', src: n.src === 'claude' ? 'claude' : 'app', cor: CORES[n.cor] ? n.cor : 'gray', app: String(n.app || '').slice(0, 60), ref: String(n.ref || '').slice(0, 200) };
 }
 
 function props(n, create) {
@@ -152,7 +156,8 @@ function props(n, create) {
     'Capítulo': { number: n.c },
     'Versículos': { rich_text: chunks(n.v.join(',')) },
     'Data': { date: { start: new Date(n.d).toISOString() } },
-    'Tradução': { select: { name: n.tr } }
+    'Tradução': { select: { name: n.tr } },
+    'Cor': { select: { name: CORES[n.cor] } }
   };
   if (create) {
     p['Origem'] = { select: { name: n.src === 'claude' ? 'Claude' : 'App' } };

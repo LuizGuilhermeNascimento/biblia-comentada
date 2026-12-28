@@ -177,13 +177,21 @@ function syncTraducoes(avisar){
     let baixadas=0,enviadas=0,erro='',n=0;
     if(tab==='ajustes')drawSettings();
     try{
-      // 1. Apagadas aqui
+      // A mesma tradução importada duas vezes tem ids diferentes: pelo nome, guarda uma só
+      const nome=x=>String(x||'').trim().toLowerCase(),locais=()=>new Set([...data.trans.values()].map(t=>nome(t.name)));
+      let lista=(await api(s,'/traducoes')).traducoes||[];
+      // 1. Apagadas aqui: pelo id e pelo nome, para não voltar outra cópia dela
       const apagar=mem.get('tradApagar')||[];
-      while(apagar.length){await api(s,'/traducoes/'+apagar[0],'DELETE');apagar.shift();mem.set('tradApagar',apagar)}
-      const lista=(await api(s,'/traducoes')).traducoes||[],la=new Set(lista.map(t=>t.id));
+      while(apagar.length){
+        const a=typeof apagar[0]==='string'?{id:apagar[0]}:apagar[0];
+        for(const t of lista.filter(t=>t.id===a.id||(a.n&&nome(t.name)===nome(a.n)&&!locais().has(nome(a.n)))))await api(s,'/traducoes/'+t.id,'DELETE');
+        apagar.shift();mem.set('tradApagar',apagar);
+      }
+      lista=(await api(s,'/traducoes')).traducoes||[];
+      const la=new Set(lista.map(t=>t.id)),noServ=new Set(lista.map(t=>nome(t.name)));
       // 2. As do servidor que faltam aqui
       for(const t of lista){
-        if(data.trans.has(t.id)||!/^[\w-]{1,60}$/.test(t.id))continue;
+        if(data.trans.has(t.id)||locais().has(nome(t.name))||!/^[\w-]{1,60}$/.test(t.id))continue;
         const j=await api(s,'/traducoes/'+t.id,'GET',null,180000);
         const livros=Canon.ids.filter(k=>typeof j?.livros?.[k]==='string');
         if(!livros.length||typeof j.name!=='string')continue;
@@ -191,7 +199,7 @@ function syncTraducoes(avisar){
         await put('trans',t.id,{name:j.name.slice(0,120)});baixadas++;
       }
       // 3. As daqui que o servidor ainda não tem
-      for(const id of[...data.trans.keys()])if(!la.has(id)&&await enviarTrad(s,id)){enviadas++;la.add(id)}
+      for(const[id,t]of[...data.trans])if(!la.has(id)&&!noServ.has(nome(t.name))&&await enviarTrad(s,id)){enviadas++;la.add(id);noServ.add(nome(t.name))}
       n=la.size;
     }catch(e){erro=tradSemServidor(e)}
     finally{
@@ -222,8 +230,10 @@ async function testeServidor(){
   syncNotas(true);syncTraducoes();
 }
 const notasHTML=()=>{
-  const url=mem.get('notasURL')||'',tem=!!mem.get('notasChave');
-  return`<div class="set"><h3>Notas no Notion</h3><p>Suas notas e as que você dita ao Claude ficam na base Notas da Bíblia do Notion. Aqui elas continuam disponíveis sem internet.</p><label class="f">Endereço do servidor<input id="nurl" type="text" placeholder="https://biblia-notas.….workers.dev" value="${esc(url)}" autocomplete="off" autocapitalize="off" spellcheck="false"></label><label class="f">Chave do app<input id="nchave" type="password" placeholder="${tem?'Guardada. Escreva outra para trocar':'A mesma chave do servidor'}" autocomplete="off" autocapitalize="off" spellcheck="false"></label><div class="acts"><button class="btn main" data-a="ncfg">Salvar</button><button class="btn${sincr?' busy':''}" data-a="nsync"${sincr?' aria-busy="true"':''}>Sincronizar agora</button><button class="btn" data-a="ngera">Gerar chave</button><button class="btn${testando?' busy':''}" data-a="ntest"${testando?' aria-busy="true"':''}>Testar servidor</button></div><p class="small soft">A chave fica só neste aparelho e no servidor.</p></div>`;
+  const url=mem.get('notasURL')||'',tem=!!mem.get('notasChave'),st=mem.get('notasSync');
+  const estado=!url||!tem?'':sincr?sinal('vai','Sincronizando'):st?.erro?sinal('erro','Não consegui sincronizar: '+st.erro):st?.em?sinal('ok','Sincronizado '+(x=>x==='agora'?x:'há '+x)(ago(st.em))):'';
+  const ico=(a,ic,nome,busy)=>`<button class="btn ico${busy?' busy':''}" data-a="${a}" aria-label="${nome}" title="${nome}"${busy?' aria-busy="true"':''}>${ic}</button>`;
+  return`<div class="set"><div class="cab"><h3>Notas no Notion</h3>${estado}</div><label class="f">Servidor<input id="nurl" type="text" placeholder="https://….workers.dev" value="${esc(url)}" autocomplete="off" autocapitalize="off" spellcheck="false"></label><label class="f">Chave<input id="nchave" type="password" placeholder="${tem?'••••••••':''}" autocomplete="off" autocapitalize="off" spellcheck="false"></label><div class="acts"><button class="btn main" data-a="ncfg">Salvar</button>${ico('nsync',IC.sinc,'Sincronizar agora',sincr)}${ico('ntest',IC.teste,'Testar servidor',testando)}${ico('ngera',IC.chave,'Gerar chave')}</div></div>`;
 };
 
 // ---------- Texto bíblico ----------
@@ -303,7 +313,7 @@ function interHTML(){
 // Escrita em letras latinas: uma forma por vez, corrida (mosheh) ou em sílabas (mo-SHEH)
 const pron=()=>mem.get('pron')||(mem.get('translit')===false?'off':'sil');
 const latin=f=>pron()!=='txt'&&typeof f[4]==='string'&&f[4]||f[1];
-const pronSeg=()=>`<div class="seg" role="group" aria-label="Escrita em letras latinas">${[['txt','mosheh'],['sil','mo-SHEH'],['off','Ocultar']].map(([k,n])=>`<button data-a="pron" data-k="${k}" aria-pressed="${pron()===k}">${n}</button>`).join('')}</div>`;
+const pronSeg=()=>`<div class="seg" role="group" aria-label="Escrita em letras latinas">${[['txt','mosheh'],['sil','mo-SHEH'],['off',IC.ocultar,'Ocultar escrita latina']].map(([k,n,l])=>`<button data-a="pron" data-k="${k}" aria-pressed="${pron()===k}"${l?` aria-label="${l}" title="${l}"`:''}>${n}</button>`).join('')}</div>`;
 // Só os sons desta palavra que não se leem como em português
 const HS=[[/ch|kh/,'ch e kh: como rr em carro'],[/sh/,'sh: como x em xícara'],[/tz/,'tz: como ts em tsunami'],[/(^|[^cks])h(?=[aeiou])/,'h: soprado, como em hello'],[/g(?=[ei])/,'g: sempre como em gato'],[/[aeiou]s(?=[aeiou])/,'s: como ss em passo'],[/.'./,'\u2019: uma breve pausa entre as vogais']];
 const GS=[[/th/,'th: como em think, do inglês'],[/ch/,'ch: k soprado, perto do rr de carro'],[/ph/,'ph: como f'],[/(^|[^tcpr])h/,'h: soprado, como em hello'],[/ē/,'ē: e longo e aberto, como em pé'],[/ō/,'ō: o longo e aberto, como em pó'],[/ou/,'ou: como u em uva'],[/(^|[^aeoēō])u(?!i)/,'u: entre u e i, como o u francês'],[/g(?=[eiēu])/,'g: sempre como em gato'],[/z/,'z: como dz'],[/x/,'x: como ks em táxi'],[/[aeiouēō]s(?=[aeiouēō])/,'s: como ss em passo']];
@@ -1050,9 +1060,9 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 
 // ---------- Ajustes ----------
 let downloads=null;
-const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Conecte à internet, feche e abra de novo. Motivo: '+esc(window.OFFLINE.why||'desconhecido')+'.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p><p class="small soft">Versão ${VERSAO}.</p>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar agora</button>':'<button class="btn" data-a="fupd">Procurar atualização</button>'}</div>`;
+const offlineHTML=()=>`<div class="set"><div class="cab"><h3>Sem internet</h3>${window.OFFLINE.ready?sinal('ok','O app abre sem internet'):window.OFFLINE.error?sinal('erro','Não consegui guardar o app no aparelho: '+(window.OFFLINE.why||'motivo desconhecido')+'. Conecte à internet, feche e abra de novo.'):sinal('vai','Guardando o app no aparelho')}</div>${window.OFFLINE.home?'':'<ol><li>No Safari, Compartilhar e Adicionar à Tela de Início.</li><li>Abra pelo ícone, com internet.</li></ol>'}<div class="opt"><span>Versão ${VERSAO}</span>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar</button>':`<button class="btn ico" data-a="fupd" aria-label="Procurar atualização" title="Procurar atualização">${IC.sinc}</button>`}</div></div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='28/12/2026, 11';
+const VERSAO='28/12/2026, 12';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}
@@ -1065,31 +1075,55 @@ async function findUpdate(btn){
 }
 addEventListener('offline-status',()=>{if(tab==='ajustes')drawSettings();if(OFF)homeNote()});
 const homeNote=()=>{if(OFF&&!window.OFFLINE.home)banner('Antes de marcar qualquer coisa, adicione o app à Tela de Início e abra pelo ícone. O que você marcar aqui no Safari pode não aparecer lá.')};
+// Ícones de Ajustes (traço, 24x24). Cada botão só com ícone leva aria-label.
+const IC=Object.fromEntries(Object.entries({
+  corrido:'<path d="M4 6h16M4 10h16M4 14h16M4 18h10"/>',
+  linhas:'<path d="M9 6h11M9 12h11M9 18h11"/><path d="M4.5 6h.01M4.5 12h.01M4.5 18h.01" stroke-width="2.6"/>',
+  ocultar:'<path d="M3 3l18 18"/><path d="M10.6 5.1A9.8 9.8 0 0 1 12 5c5.5 0 9 7 9 7a16 16 0 0 1-2.6 3.4M6.6 6.6C4.2 8.3 3 12 3 12s3.5 7 9 7a8.8 8.8 0 0 0 4.4-1.2"/><path d="M9.9 9.9a3 3 0 0 0 4.2 4.2"/>',
+  lua:'<path d="M20 14.5A8 8 0 0 1 9.5 4a8 8 0 1 0 10.5 10.5z"/>',
+  sol:'<circle cx="12" cy="12" r="4"/><path d="M12 2.5v2M12 19.5v2M2.5 12h2M19.5 12h2M5.3 5.3l1.4 1.4M17.3 17.3l1.4 1.4M5.3 18.7l1.4-1.4M17.3 6.7l1.4-1.4"/>',
+  auto:'<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5v17A8.5 8.5 0 0 0 12 3.5z" style="fill:currentColor"/>',
+  lapis:'<path d="M15.5 4.5l4 4L8 20H4v-4z"/><path d="M13.5 6.5l4 4"/>',
+  check:'<path d="M5 12.5l4.5 4.5L19 7.5"/>',
+  x:'<path d="M6.5 6.5l11 11M17.5 6.5l-11 11"/>',
+  mais:'<path d="M12 5v14M5 12h14"/>',
+  nuvem:'<path d="M7 18.5h10.5a4 4 0 0 0 .6-8 6 6 0 0 0-11.6 1.2A3.4 3.4 0 0 0 7 18.5z"/><path d="M9.5 13.5l2 2 3.5-3.5"/>',
+  nuvemX:'<path d="M7 18.5h10.5a4 4 0 0 0 .6-8 6 6 0 0 0-11.6 1.2A3.4 3.4 0 0 0 7 18.5z"/><path d="M10 11.5l4 4M14 11.5l-4 4"/>',
+  sinc:'<path d="M20 11a8 8 0 0 0-14.4-4.6L4 8"/><path d="M4 4v4h4"/><path d="M4 13a8 8 0 0 0 14.4 4.6L20 16"/><path d="M20 20v-4h-4"/>',
+  chave:'<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14.5 8.5l2.5 2.5"/>',
+  teste:'<path d="M3 12h4l3-7 4 14 3-7h4"/>',
+  baixar:'<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>',
+  enviar:'<path d="M12 16V5M7 9.5l5-5 5 5M5 20h14"/>'
+}).map(([k,d])=>[k,`<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`]));
+// Sinal de estado: toque mostra o detalhe num aviso
+const sinal=(tipo,txt,ic=tipo==='ok'?IC.check:IC.x)=>tipo==='vai'?`<span class="sinal vai" role="status" aria-label="${esc(txt)}"></span>`:`<button class="sinal ${tipo}" data-a="diz" data-t="${esc(txt)}" aria-label="${esc(txt)}">${ic}</button>`;
 // Em Ajustes, o botão Editar mostra o círculo vermelho para remover cada tradução importada
 let editTrad=false;
-const transList=apaga=>{const ed=apaga&&editTrad&&data.trans.size;return[...Object.entries(BUILTIN).map(([id,t])=>[id,t.name]),...[...data.trans].map(([id,t])=>[id,t.name])].map(([id,n])=>`<div class="opt">${ed?BUILTIN[id]?'<span class="menos vazio"></span>':`<button class="menos" data-a="deltrans" data-id="${esc(id)}" aria-label="Remover ${esc(n)}"></button>`:''}<button class="opt" data-a="trans" data-id="${esc(id)}" aria-pressed="${trans===id}"><span>${esc(n)}</span>${trans===id?'<b style="color:var(--key)">Em uso</b>':''}</button></div>`).join('')};
+const transList=apaga=>{const ed=apaga&&editTrad&&data.trans.size;return[...Object.entries(BUILTIN).map(([id,t])=>[id,t.name]),...[...data.trans].map(([id,t])=>[id,t.name])].map(([id,n])=>`<div class="opt">${ed?BUILTIN[id]?'<span class="menos vazio"></span>':`<button class="menos" data-a="deltrans" data-id="${esc(id)}" aria-label="Remover ${esc(n)}"></button>`:''}<button class="opt" data-a="trans" data-id="${esc(id)}" aria-pressed="${trans===id}"><span>${esc(n)}</span>${trans===id?`<span class="uso" aria-label="Em uso">${IC.check}</span>`:''}</button></div>`).join('')};
 function drawSettings(){
   const size=mem.get('size')||20,lines=!!mem.get('lines');
+  const t=mem.get('tradSync'),nuvem=OFF&&serv()?tradSinc?sinal('vai','Conferindo as traduções no servidor'):t?.erro?sinal('erro','Traduções no servidor: '+t.erro,IC.nuvemX):t?.em?sinal('ok',plural(t.n,'tradução guardada','traduções guardadas')+' no seu servidor',IC.nuvem):'':'';
+  const chave=(k,on,nome)=>`<button class="opt" data-a="iopt" data-k="${k}" data-v="${on?0:1}" role="switch" aria-checked="${on}"><span>${nome}</span><i class="chave" aria-hidden="true"></i></button>`;
   $('#v-ajustes').innerHTML=`<h2>Ajustes</h2>
-  <div class="set"><h3>Texto</h3><div class="acts"><button class="btn" data-a="size" data-d="-1" aria-label="Diminuir texto">A−</button><button class="btn" data-a="size" data-d="1" aria-label="Aumentar texto">A+</button><span class="soft" style="align-self:center">${size} px</span></div><div class="seg"><button data-a="lines" data-l="" aria-pressed="${!lines}">Texto corrido</button><button data-a="lines" data-l="1" aria-pressed="${lines}">Um por linha</button></div></div>
-  <div class="set"><h3>Interlinear</h3><p>No botão de ferramentas, no topo da leitura, ligue o <b>Interlinear</b> para ver o hebraico e o grego com a tradução de cada palavra. Toque em uma palavra para ver a gramática e onde mais ela aparece.</p><p><b>Escrita em letras latinas</b></p>${pronSeg()}${[['strong','Número de Strong',!!mem.get('strong')]].map(([k,n,on])=>`<button class="opt" data-a="iopt" data-k="${k}" data-v="${on?0:1}" aria-pressed="${on}"><span>${n}</span><b style="color:var(--${on?'key':'soft'})">${on?'Mostrando':'Oculto'}</b></button>`).join('')}${OFF?`<p class="soft">${saved()?'O interlinear e a comparação estão guardados neste aparelho.':'Cada livro que você abrir no interlinear ou em Comparar fica guardado. Para ter todos sem internet, baixe agora (cerca de 12 MB). Mantenha esta tela aberta enquanto baixa.'}</p><button class="btn" data-a="idown">${saved()?'Baixar de novo':'Baixar para usar sem internet'}</button>`:''}</div>
-  <div class="set"><h3>Aparência</h3><div class="seg">${[["dark","Escura"],["light","Clara"],["auto","Do aparelho"]].map(([k,n])=>`<button data-a="theme" data-t="${k}" aria-pressed="${(mem.get("theme")||"dark")===k}">${n}</button>`).join("")}</div></div>
-  <div class="set"><div class="cab"><h3>Tradução</h3>${data.trans.size?`<button class="edita" data-a="edtrad" aria-pressed="${editTrad}">${editTrad?'OK':'Editar'}</button>`:''}</div>${transList(true)}<button class="btn" data-a="addbible">Importar outra tradução</button><p class="small soft">Aceita JSON com 66 livros ou Zefania XML. ${OFF?serv()?'O texto fica neste aparelho e no seu servidor, nunca no site do app.':'O arquivo fica só neste aparelho. Ligue o servidor, em Notas no Notion, para ele voltar sozinho em outro aparelho.':'O arquivo fica só na sua conta.'}</p></div>
+  <div class="set"><h3>Texto</h3><div class="acts"><button class="btn" data-a="size" data-d="-1" aria-label="Diminuir texto">A−</button><button class="btn" data-a="size" data-d="1" aria-label="Aumentar texto">A+</button><span class="soft" style="align-self:center">${size} px</span></div><div class="seg"><button data-a="lines" data-l="" aria-pressed="${!lines}" aria-label="Texto corrido">${IC.corrido}</button><button data-a="lines" data-l="1" aria-pressed="${lines}" aria-label="Um versículo por linha">${IC.linhas}</button></div></div>
+  <div class="set"><h3>Interlinear</h3>${pronSeg()}${chave('strong',!!mem.get('strong'),'Número de Strong')}${OFF?`<button class="opt" data-a="idown"${saved()?' aria-label="Interlinear guardado no aparelho. Toque para baixar de novo"':''}><span>Para usar sem internet</span><span class="st">${saved()?`<span class="uso ok">${IC.check}</span>`:`${IC.baixar} 12 MB`}</span></button>`:''}</div>
+  <div class="set"><h3>Aparência</h3><div class="seg">${[["dark","Escura",IC.lua],["light","Clara",IC.sol],["auto","Do aparelho",IC.auto]].map(([k,n,ic])=>`<button data-a="theme" data-t="${k}" aria-pressed="${(mem.get("theme")||"dark")===k}" aria-label="${n}" title="${n}">${ic}</button>`).join("")}</div></div>
+  <div class="set"><div class="cab"><h3>Tradução</h3><span class="cab-d">${nuvem}${data.trans.size?`<button class="sinal edita" data-a="edtrad" aria-pressed="${editTrad}" aria-label="${editTrad?'Concluir':'Editar traduções'}">${editTrad?IC.check:IC.lapis}</button>`:''}</span></div>${transList(true)}<button class="btn" data-a="addbible">${IC.mais}Importar</button></div>
   ${OFF?notasHTML():''}
-  ${OFF?offlineHTML():`<div class="set"><h3>Colocar na Tela de Início do iPhone</h3><ol><li>Abra o link deste app no Safari e entre na sua conta do Claude.</li><li>Toque em Compartilhar e depois em Adicionar à Tela de Início.</li><li>Deixe ligada a opção Abrir como App, se ela aparecer, e toque em Adicionar.</li></ol><claude-share></claude-share><p class="small soft">O app precisa de internet para abrir.</p></div>`}
-  <div class="set"><h3>Cópia de segurança</h3><div class="acts"><button class="btn" data-a="backup" ${downloads?'':'hidden'}>Baixar cópia</button><button class="btn" data-a="restore">Restaurar cópia</button></div><p class="small soft">Inclui destaques, notas, livros e traduções importadas. Restaurar acrescenta ao que já existe e atualiza os resumos dos livros, sem apagar nada.</p></div>
-  <div class="set"><h3>O que as marcas significam</h3><p><span class="v d">Texto azul com balão</span> quer dizer que algum livro seu discute o versículo.</p><p><span class="v c">Balão cinza</span> quer dizer que o versículo só foi citado, ou que o livro ainda está sem resumos.</p><p><span class="v"><i class="n"></i>Um ponto</span> ao lado do número quer dizer que você tem uma nota ali.</p></div>
-  <div class="set"><p class="small soft">${esc(BUILTIN[trans]?.credit||'Tradução importada por você, para uso pessoal.')} Interlinear adaptado de STEPBible.org (stepbible.github.io/STEPBible-Data), licença CC BY 4.0.</p></div>`;
+  ${OFF?offlineHTML():`<div class="set"><h3>Colocar na Tela de Início do iPhone</h3><ol><li>Abra o link deste app no Safari e entre na sua conta do Claude.</li><li>Toque em Compartilhar e depois em Adicionar à Tela de Início.</li><li>Deixe ligada a opção Abrir como App, se ela aparecer, e toque em Adicionar.</li></ol><claude-share></claude-share></div>`}
+  <div class="set"><h3>Cópia de segurança</h3><div class="acts"><button class="btn" data-a="backup" ${downloads?'':'hidden'}>${IC.baixar}Baixar</button><button class="btn" data-a="restore">${IC.enviar}Restaurar</button></div></div>
+  <div class="set"><h3>Marcas</h3><p><span class="v d">Versículo</span> livro seu discute</p><p><span class="v c">Versículo</span> só citado</p><p><span class="v"><i class="n"></i></span> sua nota</p></div>
+  <p class="small soft creditos">${BUILTIN[trans]?.credit?esc(BUILTIN[trans].credit)+' ':''}Interlinear: STEPBible.org, CC BY 4.0.</p>`;
 }
 const saved=()=>mem.get('interSaved')===LEXV+'b'&&mem.get('cmpSaved')===CMPV;
 async function saveInter(btn){
   btn.disabled=true;const t=[...[...Canon.ids.map(i=>i.toLowerCase()),...LEX.flatMap(x=>['lex-'+x,'oc-'+x])].map(interURL),...Canon.ids.map(i=>cmpURL(i.toLowerCase()))],total=t.length;let n=0;
-  const say=m=>{btn.textContent=m};
+  const say=m=>{const e=btn.querySelector('.st');if(e)e.textContent=m};
   try{
-    const next=async()=>{while(t.length){const r=await fetch(t.shift());if(!r.ok)throw 0;await r.arrayBuffer();say(`Baixando ${Math.round(++n/total*100)}%`)}};
+    const next=async()=>{while(t.length){const r=await fetch(t.shift());if(!r.ok)throw 0;await r.arrayBuffer();say(`${Math.round(++n/total*100)}%`)}};
     await Promise.all([next(),next(),next()]);
     mem.set('interSaved',LEXV+'b');mem.set('cmpSaved',CMPV);if(tab==='ajustes')drawSettings();toast('Textos guardados no aparelho');
-  }catch{t.length=0;say('Tentar de novo');toast('O download parou. Confira a conexão e tente de novo. O que já baixou está guardado.',7000);btn.disabled=false}
+  }catch{t.length=0;say('');btn.querySelector('.st').innerHTML=IC.baixar+' 12 MB';toast('O download parou. Confira a conexão e tente de novo. O que já baixou está guardado.',7000);btn.disabled=false}
 }
 async function importBible(file){
   if(!canSave())return;
@@ -1098,6 +1132,8 @@ async function importBible(file){
   try{
     let t=await file.arrayBuffer();try{t=new TextDecoder('utf-8',{fatal:true}).decode(t)}catch{t=new TextDecoder('windows-1252').decode(t)}
     const b=readBible(t,file.name),id=uid();
+    const igual=[...data.trans].find(([,x])=>String(x.name).trim().toLowerCase()===String(b.name).trim().toLowerCase());
+    if(igual){dlg.close();useTrans(igual[0]);toast(b.name+' já está no app.');return}
     for(const[i,k]of Canon.ids.entries()){await put('bible',id+'-'+k,{j:JSON.stringify(b.books[k])});const e=$('#tick');if(e)e.textContent=`Salvando ${Canon.name(k)}, ${i+1} de 66`}
     await put('trans',id,{name:b.name});
     useTrans(id);dlg.close();toast('Tradução em uso: '+b.name);
@@ -1217,9 +1253,10 @@ const ACT={
   trans(e){if(dlg.open)dlg.close();useTrans(e.dataset.id)},
   vers:()=>dialog(`<header><h3>Tradução</h3>${closeBtn}</header><div>${transList()}</div>`),
   addbible(){$('#fbible').value='';$('#fbible').click()},
+  diz(e){toast(e.dataset.t,6000)},
   edtrad(){editTrad=!editTrad;drawSettings()},
   deltrans(e){ask('Apagar esta tradução?',OFF&&serv()?'Ela sai deste aparelho e do seu servidor. Você pode importar o arquivo de novo depois.':'Você pode importar o arquivo de novo depois.',`data-a="deltrans2" data-id="${e.dataset.id}"`,'Apagar')},
-  async deltrans2(e){const id=e.dataset.id;dlg.close();if(trans===id)useTrans('blivre');if(OFF&&serv()){mem.set('tradApagar',[...new Set([...(mem.get('tradApagar')||[]),id])]);syncTraducoes()}try{await put('trans',id,null);for(const k of Canon.ids)await put('bible',id+'-'+k,null)}catch{}if(!data.trans.size)editTrad=false;if(tab==='ajustes')drawSettings()},
+  async deltrans2(e){const id=e.dataset.id;dlg.close();if(trans===id)useTrans('blivre');if(OFF&&serv()){mem.set('tradApagar',[...(mem.get('tradApagar')||[]),{id,n:data.trans.get(id)?.name||''}]);setTimeout(syncTraducoes,300)}try{await put('trans',id,null);for(const k of Canon.ids)await put('bible',id+'-'+k,null)}catch{}if(!data.trans.size)editTrad=false;if(tab==='ajustes')drawSettings()},
   backup,restore(){$('#fback').value='';$('#fback').click()}
 };
 // Botão de uma ação que demora: mostra a roda girando e não aceita outro toque até ela terminar

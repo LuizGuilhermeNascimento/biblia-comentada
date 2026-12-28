@@ -81,9 +81,13 @@ async function connect(){
 // Campos extras de cada nota: np, a página no Notion; pend, mudança que ainda não foi enviada.
 let sincr=null,sincEm=0,sincDe=0;
 const notaOk=x=>x&&typeof x.t==='string'&&x.t.trim()&&COUNTS[x.b]?.[x.c-1]&&Array.isArray(x.v)&&x.v.length&&x.v.every(v=>Number.isInteger(v)&&v>=1&&v<=COUNTS[x.b][x.c-1]);
-const serv=()=>{const u=mem.get('notasURL'),k=mem.get('notasChave');return u&&k?{u:u.replace(/\/+$/,''),k}:null};
+const serv=()=>{const u=mem.get('notasURL'),k=mem.get('notasChave');return u&&k?{u:u.replace(/\/+$/,'').replace(/\/notas$/,''),k}:null};
 async function api(s,path,method='GET',body){
-  const r=await fetch(s.u+path,{method,headers:{'X-App-Key':s.k,...(body?{'Content-Type':'application/json'}:{})},body:body&&JSON.stringify(body),cache:'no-store'});
+  // Sem a opção cache: no Safari ela acrescenta cabeçalhos que o CORS do servidor antigo recusava.
+  // O servidor já responde com Cache-Control: no-store.
+  let r;
+  try{r=await fetch(s.u+path,{method,headers:{'X-App-Key':s.k,...(body?{'Content-Type':'application/json'}:{})},body:body&&JSON.stringify(body)})}
+  catch{throw Error(navigator.onLine===false?'sem internet':'o servidor não respondeu. Confira o endereço e se o código do servidor está atualizado')}
   const j=await r.json().catch(()=>({}));
   if(r.status===401)throw Error('a chave do app não confere com a do servidor');
   if(!r.ok)throw Error(j.erro||'o servidor respondeu '+r.status);
@@ -130,7 +134,7 @@ function syncNotas(agora){
       else for(const[id]of sumiu)await put('notes',id,null);
       mem.set('notasSync',{em:Date.now(),erro:aviso});
       if(novas)toast(novas===1?'1 nota nova do Notion':novas+' notas novas do Notion');
-    }catch(e){mem.set('notasSync',{...mem.get('notasSync'),erro:e instanceof TypeError?'sem conexão com o servidor':e.message})}
+    }catch(e){mem.set('notasSync',{...mem.get('notasSync'),erro:e?.message||String(e)})}
     finally{sincr=null;if(tab==='ajustes')drawSettings();if(sincDe){sincDe=0;syncNotas(true)}}
   })();
 }
@@ -921,7 +925,7 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 let downloads=null;
 const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Conecte à internet, feche e abra de novo. Motivo: '+esc(window.OFFLINE.why||'desconhecido')+'.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p><p id="ustat" class="small soft" role="status">Versão ${VERSAO}.</p>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar agora</button>':'<button class="btn" data-a="fupd">Procurar atualização</button>'}</div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='27/12/2026, 6';
+const VERSAO='28/12/2026, 1';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}

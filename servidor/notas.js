@@ -19,14 +19,16 @@ export default {
     const cors = {
       'Access-Control-Allow-Origin': allowed.includes(origin) ? origin : allowed[0] || 'null',
       'Access-Control-Allow-Methods': 'GET,POST,PATCH,DELETE,OPTIONS',
-      'Access-Control-Allow-Headers': 'Content-Type,X-App-Key',
+      // O Safari do iPhone acrescenta Cache-Control e Pragma a alguns pedidos; sem liberar esses
+      // cabeçalhos, a checagem de CORS falha e o app vê só "sem conexão"
+      'Access-Control-Allow-Headers': 'Content-Type, X-App-Key, Cache-Control, Pragma',
       'Access-Control-Max-Age': '86400',
       Vary: 'Origin'
     };
-    const out = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8' } });
+    const out = (body, status = 200) => new Response(JSON.stringify(body), { status, headers: { ...cors, 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' } });
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     if (!env.APP_KEY || !env.NOTION_TOKEN || !env.DATABASE_ID) return out({ erro: 'o servidor está sem configuração' }, 500);
-    if (!same(req.headers.get('X-App-Key') || '', env.APP_KEY)) return out({ erro: 'chave do app errada' }, 401);
+    if (!same((req.headers.get('X-App-Key') || '').trim(), String(env.APP_KEY).trim())) return out({ erro: 'chave do app errada' }, 401);
     const m = new URL(req.url).pathname.match(/^\/notas(?:\/([0-9a-f-]{32,36}))?\/?$/i);
     if (!m) return out({ erro: 'caminho desconhecido' }, 404);
     const id = m[1];

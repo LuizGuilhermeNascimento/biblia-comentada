@@ -615,7 +615,7 @@ const ask=(title,text,action,label)=>dialog(`<header><h3>${esc(title)}</h3></hea
 // ---------- Início ----------
 const chevron='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5L16 12l-6.5 6.5"/></svg>';
 // Céu e montes, com quatro horas do dia que se revezam
-const SKY=[['#23356b','#e08a6d','#5b4a78','#3a3560','#211f42'],['#0f1c3d','#3f5f96','#2c4473','#1d3057','#111d38'],['#3a2a5e','#c0688a','#5d3f74','#412e5b','#271c3b'],['#123f52','#6fae9e','#2c6a6c','#1d4d55','#11323b']];
+const SKY=[['#1c1411','#c2521f','#4a2819','#2e1a12','#170f0c'],['#141414','#7a3a1c','#3a2318','#251812','#141010'],['#2a1912','#e2793c','#6b3a22','#452618','#22150f'],['#1d1915','#a8653a','#4f382a','#33261c','#1b1510']];
 const scene=n=>{const[a,b,c,d,e]=SKY[n%4],x=70+n*53%230;return`<svg viewBox="0 0 360 430" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset=".85" stop-color="${b}"/></linearGradient></defs><path fill="url(#sky)" d="M0 0h360v430H0z"/><circle cx="${x}" cy="290" r="26" fill="#fff" opacity=".5"/><path fill="${c}" d="M0 318c50-34 88-28 130-4s80 6 120-14 76-20 110 2v128H0z"/><path fill="${d}" d="M0 352c60-26 110-6 160 6s120-30 200-14v86H0z"/><path fill="${e}" d="M0 394c70-26 130-20 190-6s110 2 170-14v56H0z"/></svg>`};
 const counts=x=>[x.d&&plural(x.d,'discutido','discutidos'),x.q&&plural(x.q,'citado','citados'),x.h&&plural(x.h,'destaque','destaques')].filter(Boolean).join(', ');
 let homeDay=0;
@@ -651,7 +651,7 @@ const trOf=t=>t&&(BUILTIN[t]||data.trans.has(t))?t:trans;
 const bookSelect=(books,cur)=>`<select id="mbook" aria-label="Livro"><option value="">Todos os livros</option>${books.map(b=>`<option value="${b}" ${b===cur?'selected':''}>${esc(Canon.name(b))}</option>`).join('')}</select>`;
 function card({b,c,v,d,tr},{key,color,extra='',edit,refHtml}){
   const ref=refHtml||esc(versesLabel(b,c,v)),r=`${b}.${c}.${v[0]}`,short=BUILTIN[tr]?.short||data.trans.get(tr)?.name||'';
-  return`<article class="ncard"><header><button class="nref" data-a="goto" data-r="${r}">${ref}</button>${d?`<time class="small soft">${ago(d)}</time>`:''}</header><button class="nquote" data-a="goto" data-r="${r}"${color?` style="border-color:var(--${color})"`:''}><span data-q="${r}|${v.join(',')}" data-tr="${esc(tr)}" data-color="${color||''}"></span><b>${ref} ${esc(short)}</b></button>${extra}<button class="nmore" ${edit} aria-label="Editar ou apagar ${key}">•••</button></article>`;
+  return`<article class="ncard"><header><button class="nref" data-a="goto" data-r="${r}">${ref}</button>${d?`<time class="small soft">${ago(d)}</time>`:''}</header><button class="nquote" data-a="goto" data-r="${r}"${color&&color!=='gray'?` style="--c:var(--${color})"`:''}><span data-q="${r}|${v.join(',')}" data-tr="${esc(tr)}" data-color="${color||''}"></span><b>${ref} ${esc(short)}</b></button>${extra}<button class="nmore" ${edit} aria-label="Editar ou apagar ${key}">•••</button></article>`;
 }
 function fillCards(el){
   for(const e of el.querySelectorAll('[data-q]')){
@@ -992,7 +992,7 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 let downloads=null;
 const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Conecte à internet, feche e abra de novo. Motivo: '+esc(window.OFFLINE.why||'desconhecido')+'.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p><p id="ustat" class="small soft" role="status">Versão ${VERSAO}.</p>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar agora</button>':'<button class="btn" data-a="fupd">Procurar atualização</button>'}</div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='28/12/2026, 7';
+const VERSAO='28/12/2026, 8';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}

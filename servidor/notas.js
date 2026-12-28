@@ -5,11 +5,17 @@
 //   APP_KEY        segredo: a mesma chave colada em Ajustes no app
 //   DATABASE_ID    id da base Notas da Bíblia
 //   ALLOWED_ORIGIN endereço do app, ex.: https://luizguilhermenascimento.github.io
+// Armazenamento (opcional, para as traduções importadas):
+//   TRADUCOES      ligação a um namespace KV. Guarda o texto das traduções, que só sai com a chave do app
 // Rotas (todas pedem o cabeçalho X-App-Key):
 //   GET /notas            todas as notas
 //   POST /notas           cria uma nota
 //   PATCH /notas/:id      muda uma nota
 //   DELETE /notas/:id     manda uma nota para a lixeira do Notion
+//   GET /traducoes        lista as traduções guardadas (id e nome)
+//   GET /traducoes/:id    uma tradução inteira
+//   PUT /traducoes/:id    guarda uma tradução
+//   DELETE /traducoes/:id apaga uma tradução
 const NOTION = 'https://api.notion.com/v1/';
 // Cor do destaque: chave no app e nome na base do Notion
 const CORES = { gray: 'Cinza', yellow: 'Amarelo', green: 'Verde', blue: 'Azul', pink: 'Rosa', orange: 'Laranja' };
@@ -23,7 +29,7 @@ export default {
       .map(s => s.trim().replace(/^["']+|["']+$/g, '').replace(/\/+$/, '').toLowerCase()).filter(Boolean);
     const cors = {
       'Access-Control-Allow-Origin': allowed.includes(origin.toLowerCase()) ? origin : allowed[0] || 'null',
-      'Access-Control-Allow-Methods': 'GET,POST,PATCH,DELETE,OPTIONS',
+      'Access-Control-Allow-Methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
       // O Safari do iPhone acrescenta Cache-Control e Pragma a alguns pedidos; sem liberar esses
       // cabeçalhos, a checagem de CORS falha e o app vê só "sem conexão"
       'Access-Control-Allow-Headers': 'Content-Type, X-App-Key, Cache-Control, Pragma',
@@ -34,10 +40,13 @@ export default {
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors });
     // Diagnóstico sem chave: mostra só a configuração pública, nunca as notas nem os segredos
     if (req.method === 'GET' && new URL(req.url).pathname.replace(/\/+$/, '') === '/saude') {
-      return out({ versao: '28/12/2026, cor', origensLiberadas: allowed, origemDoPedido: origin || null, temChaveDoApp: !!env.APP_KEY, temChaveDoNotion: !!env.NOTION_TOKEN, temBase: !!env.DATABASE_ID });
+      return out({ versao: '28/12/2026, traduções', origensLiberadas: allowed, origemDoPedido: origin || null, temChaveDoApp: !!env.APP_KEY, temChaveDoNotion: !!env.NOTION_TOKEN, temBase: !!env.DATABASE_ID, temArmazenamento: !!env.TRADUCOES });
     }
-    if (!env.APP_KEY || !env.NOTION_TOKEN || !env.DATABASE_ID) return out({ erro: 'o servidor está sem configuração' }, 500);
+    if (!env.APP_KEY) return out({ erro: 'o servidor está sem configuração' }, 500);
     if (!same((req.headers.get('X-App-Key') || '').trim(), String(env.APP_KEY).trim())) return out({ erro: 'chave do app errada' }, 401);
+    const t = new URL(req.url).pathname.match(/^\/traducoes(?:\/([\w-]{1,60}))?\/?$/);
+    if (t) return traducoes(req, env, t[1], out);
+    if (!env.NOTION_TOKEN || !env.DATABASE_ID) return out({ erro: 'o servidor está sem configuração' }, 500);
     const m = new URL(req.url).pathname.match(/^\/notas(?:\/([0-9a-f-]{32,36}))?\/?$/i);
     if (!m) return out({ erro: 'caminho desconhecido' }, 404);
     const id = m[1];
@@ -61,6 +70,48 @@ export default {
     }
   }
 };
+
+// Traduções importadas no app, guardadas no KV. O texto nunca sai sem a chave do app.
+// Cada uma é um valor só: {name, livros: {GEN: "<capítulos em JSON>", ...}}
+const LIVROS = 'GEN EXO LEV NUM DEU JOS JDG RUT 1SA 2SA 1KI 2KI 1CH 2CH EZR NEH EST JOB PSA PRO ECC SNG ISA JER LAM EZK DAN HOS JOL AMO OBA JON MIC NAM HAB ZEP HAG ZEC MAL MAT MRK LUK JHN ACT ROM 1CO 2CO GAL EPH PHP COL 1TH 2TH 1TI 2TI TIT PHM HEB JAS 1PE 2PE 1JN 2JN 3JN JUD REV'.split(' ');
+async function traducoes(req, env, id, out) {
+  if (!env.TRADUCOES) return out({ erro: 'o servidor está sem o armazenamento TRADUCOES' }, 500);
+  const kv = env.TRADUCOES;
+  if (req.method === 'GET' && !id) {
+    const lista = [];
+    let cursor;
+    do {
+      const r = await kv.list({ prefix: 'tr:', cursor });
+      for (const k of r.keys) lista.push({ id: k.name.slice(3), name: k.metadata?.name || k.name.slice(3), tam: k.metadata?.tam || 0 });
+      cursor = r.list_complete ? null : r.cursor;
+    } while (cursor);
+    return out({ traducoes: lista });
+  }
+  if (!id) return out({ erro: 'método não aceito' }, 405);
+  if (req.method === 'GET') {
+    const v = await kv.get('tr:' + id);
+    if (v == null) return out({ erro: 'tradução não encontrada' }, 404);
+    return new Response(v, { headers: out({}).headers });
+  }
+  if (req.method === 'PUT') {
+    const txt = await req.text();
+    if (txt.length > 24e6) return out({ erro: 'tradução grande demais' }, 413);
+    let j;
+    try { j = JSON.parse(txt); } catch { return out({ erro: 'tradução inválida' }, 400); }
+    const name = typeof j?.name === 'string' ? j.name.trim().slice(0, 120) : '';
+    const livros = {};
+    for (const k of LIVROS) if (typeof j?.livros?.[k] === 'string') livros[k] = j.livros[k];
+    if (!name || !Object.keys(livros).length) return out({ erro: 'tradução inválida' }, 400);
+    const valor = JSON.stringify({ name, livros });
+    await kv.put('tr:' + id, valor, { metadata: { name, tam: valor.length } });
+    return out({ ok: true, id, name });
+  }
+  if (req.method === 'DELETE') {
+    await kv.delete('tr:' + id);
+    return out({ ok: true });
+  }
+  return out({ erro: 'método não aceito' }, 405);
+}
 
 // Comparação em tempo constante, para a chave não vazar pelo tempo de resposta
 function same(a, b) {

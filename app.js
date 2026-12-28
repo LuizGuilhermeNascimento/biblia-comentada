@@ -615,7 +615,7 @@ const ask=(title,text,action,label)=>dialog(`<header><h3>${esc(title)}</h3></hea
 // ---------- Início ----------
 const chevron='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M9.5 5.5L16 12l-6.5 6.5"/></svg>';
 // Céu e montes, com quatro horas do dia que se revezam
-const SKY=[['#23356b','#e08a6d','#5b4a78','#3a3560','#211f42'],['#0f1c3d','#3f5f96','#2c4473','#1d3057','#111d38'],['#3a2a5e','#c0688a','#5d3f74','#412e5b','#271c3b'],['#123f52','#6fae9e','#2c6a6c','#1d4d55','#11323b']];
+const SKY=[['#1c1411','#c2521f','#4a2819','#2e1a12','#170f0c'],['#141414','#7a3a1c','#3a2318','#251812','#141010'],['#2a1912','#e2793c','#6b3a22','#452618','#22150f'],['#1d1915','#a8653a','#4f382a','#33261c','#1b1510']];
 const scene=n=>{const[a,b,c,d,e]=SKY[n%4],x=70+n*53%230;return`<svg viewBox="0 0 360 430" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset=".85" stop-color="${b}"/></linearGradient></defs><path fill="url(#sky)" d="M0 0h360v430H0z"/><circle cx="${x}" cy="290" r="26" fill="#fff" opacity=".5"/><path fill="${c}" d="M0 318c50-34 88-28 130-4s80 6 120-14 76-20 110 2v128H0z"/><path fill="${d}" d="M0 352c60-26 110-6 160 6s120-30 200-14v86H0z"/><path fill="${e}" d="M0 394c70-26 130-20 190-6s110 2 170-14v56H0z"/></svg>`};
 const counts=x=>[x.d&&plural(x.d,'discutido','discutidos'),x.q&&plural(x.q,'citado','citados'),x.h&&plural(x.h,'destaque','destaques')].filter(Boolean).join(', ');
 let homeDay=0;
@@ -644,14 +644,14 @@ function marcasDasNotas(){
   for(const n of data.notes.values()){const k=n.b+'-'+n.c;if(!m.has(k))m.set(k,{v:{}});for(const v of n.v)m.get(k).v[v]=corDe(n)}
   return m;
 }
-let filter='',noteBook='',busca='';
+let filter='',noteBook='',busca='',buscaTags=[],buscaModo='todas';
 const ago=d=>{const m=(Date.now()-d)/6e4,day=m/1440;return m<1?'agora':m<60?Math.floor(m)+' min':day<1?Math.floor(m/60)+' h':day<7?Math.floor(day)+'d':day<30?Math.floor(day/7)+' sem':day<365?Math.floor(day/30)+(day<60?' mês':' meses'):Math.floor(day/365)+(day<730?' ano':' anos')};
 // Cartões: referência, versículo na tradução em que foi marcado e, no destaque, a cor
 const trOf=t=>t&&(BUILTIN[t]||data.trans.has(t))?t:trans;
 const bookSelect=(books,cur)=>`<select id="mbook" aria-label="Livro"><option value="">Todos os livros</option>${books.map(b=>`<option value="${b}" ${b===cur?'selected':''}>${esc(Canon.name(b))}</option>`).join('')}</select>`;
 function card({b,c,v,d,tr},{key,color,extra='',edit,refHtml}){
   const ref=refHtml||esc(versesLabel(b,c,v)),r=`${b}.${c}.${v[0]}`,short=BUILTIN[tr]?.short||data.trans.get(tr)?.name||'';
-  return`<article class="ncard"><header><button class="nref" data-a="goto" data-r="${r}">${ref}</button>${d?`<time class="small soft">${ago(d)}</time>`:''}</header><button class="nquote" data-a="goto" data-r="${r}"${color?` style="border-color:var(--${color})"`:''}><span data-q="${r}|${v.join(',')}" data-tr="${esc(tr)}" data-color="${color||''}"></span><b>${ref} ${esc(short)}</b></button>${extra}<button class="nmore" ${edit} aria-label="Editar ou apagar ${key}">•••</button></article>`;
+  return`<article class="ncard"><header><button class="nref" data-a="goto" data-r="${r}">${ref}</button>${d?`<time class="small soft">${ago(d)}</time>`:''}</header><button class="nquote" data-a="goto" data-r="${r}"${color&&color!=='gray'?` style="--c:var(--${color})"`:''}><span data-q="${r}|${v.join(',')}" data-tr="${esc(tr)}" data-color="${color||''}"></span><b>${ref} ${esc(short)}</b></button>${extra}<button class="nmore" ${edit} aria-label="Editar ou apagar ${key}">•••</button></article>`;
 }
 function fillCards(el){
   for(const e of el.querySelectorAll('[data-q]')){
@@ -677,23 +677,36 @@ function realce(s,termos){
   let out='',at=0;for(const[a,b]of m){out+=esc(s.slice(at,a))+'<mark class="achado">'+esc(s.slice(a,b))+'</mark>';at=b}
   return out+esc(s.slice(at));
 }
-const notaBate=(n,termos)=>{if(!termos.length)return true;const h=semAcento(n.t||'')+'\n'+semAcento(versesLabel(n.b,n.c,[...n.v].sort((a,b)=>a-b))+' '+Canon.name(n.b));return termos.every(t=>h.includes(t))};
+const notaBate=(n,termos)=>{if(!termos.length)return true;const h=semAcento(n.t||'')+'\n'+semAcento(versesLabel(n.b,n.c,[...n.v].sort((a,b)=>a-b))+' '+Canon.name(n.b));return buscaModo==='qualquer'?termos.some(t=>h.includes(t)):termos.every(t=>h.includes(t))};
 const notaCard=([id,n],termos=[])=>{const v=[...n.v].sort((a,b)=>a-b);if(!Array.isArray(termos))termos=[];return card({...n,v,tr:trOf(n.tr)},{key:'a anotação',color:corDe(n),refHtml:termos.length?realce(versesLabel(n.b,n.c,v),termos):'',extra:`<button class="nbody" data-a="note" data-id="${esc(id)}">${n.t?realce(n.t,termos.filter(t=>t.length>1)):'<span class="soft">Sem texto. Toque para escrever.</span>'}</button>`,edit:`data-a="note" data-id="${esc(id)}"`})};
 function drawMarks(){
   const el=$('#v-marcas'),head='<h2>Anotações</h2>';
   const all=[...data.notes].sort((a,b)=>b[1].d-a[1].d),books=Canon.ids.filter(b=>all.some(([,n])=>n.b===b));
   if(!all.length){el.innerHTML=head+'<p class="soft">Toque em um ou mais versículos na leitura e escolha Anotar. A nota destaca os versículos em cinza, e você pode trocar a cor.</p>';return}
   if(!books.includes(noteBook))noteBook='';
-  el.innerHTML=head+`<div class="busca"><input id="nbusca" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" spellcheck="false" placeholder="Buscar nas anotações" aria-label="Buscar nas anotações" value="${esc(busca)}">${busca?'<button class="limpa" data-a="limpabusca" aria-label="Limpar a busca">×</button>':''}</div><div class="dots" style="margin-bottom:12px"><button class="btn" data-a="filter" data-c="" aria-pressed="${!filter}">Todas</button>${colorDots('filter',filter,'',c=>'Só '+CORES[c].toLowerCase())}</div>`+bookSelect(books,noteBook)+'<div id="nlista"></div>';
+  el.innerHTML=head+`<div class="busca"><div class="campo"><input id="nbusca" type="search" enterkeyhint="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Buscar nas anotações" aria-label="Buscar nas anotações. Espaço ou vírgula guarda a palavra." value="${esc(busca)}"><button class="limpa" data-a="limpabusca" aria-label="Limpar a busca" ${busca||buscaTags.length?'':'hidden'}>×</button></div><div id="ntags" class="tags"></div><div id="nmodo"></div></div><div class="dots" style="margin-bottom:12px"><button class="btn" data-a="filter" data-c="" aria-pressed="${!filter}">Todas</button>${colorDots('filter',filter,'',c=>'Só '+CORES[c].toLowerCase())}</div>`+bookSelect(books,noteBook)+'<div id="nlista"></div>';
   $('#mbook').onchange=e=>{noteBook=e.target.value;drawMarks()};
-  drawNoteList();
+  drawTags();drawNoteList();
 }
 let buscaTimer=0;
+// Palavras guardadas viram etiquetas; a busca usa as etiquetas e o que está sendo digitado
+const termosBusca=()=>termosDe([...buscaTags,busca].join(' '));
+function drawTags(){
+  const t=$('#ntags'),m=$('#nmodo'),x=document.querySelector('.busca .limpa');if(!t)return;
+  t.innerHTML=buscaTags.map((w,i)=>`<button class="tag" data-a="tirartag" data-i="${i}" aria-label="Tirar ${esc(w)} da busca">${esc(w)}<span aria-hidden="true">×</span></button>`).join('');
+  t.hidden=!buscaTags.length;
+  const n=termosBusca().length;
+  m.innerHTML=n>1?`<div class="seg modo" role="group" aria-label="Como juntar as palavras"><button data-a="modobusca" data-m="todas" aria-pressed="${buscaModo==='todas'}">Todas as palavras</button><button data-a="modobusca" data-m="qualquer" aria-pressed="${buscaModo==='qualquer'}">Qualquer uma</button></div>`:'';
+  if(x)x.hidden=!(busca||buscaTags.length);
+}
+function guardarPalavras(texto){
+  for(const w of texto.split(/[\s,;]+/).map(x=>x.trim()).filter(Boolean))if(!buscaTags.some(t=>semAcento(t)===semAcento(w)))buscaTags.push(w);
+}
 function drawNoteList(){
   const el=$('#nlista');if(!el)return;
-  const termos=termosDe(busca);
+  const termos=termosBusca();
   const l=[...data.notes].sort((a,b)=>b[1].d-a[1].d).filter(([,n])=>(!filter||corDe(n)===filter)&&(!noteBook||n.b===noteBook)&&notaBate(n,termos));
-  const conta=termos.length?`<p class="small soft" role="status">${l.length?plural(l.length,'anotação encontrada','anotações encontradas'):'Nenhuma anotação com '+esc('“'+busca.trim()+'”')+'.'}</p>`:'';
+  const conta=termos.length?`<p class="small soft" role="status">${l.length?plural(l.length,'anotação encontrada','anotações encontradas'):'Nenhuma anotação com '+(buscaModo==='qualquer'&&termos.length>1?'alguma dessas palavras':termos.length>1?'todas essas palavras':esc('“'+[...buscaTags,busca].join(' ').trim()+'”'))+'.'}</p>`:'';
   el.innerHTML=conta+(l.slice(0,400).map(x=>notaCard(x,termos)).join('')||(termos.length?'':'<p class="soft">Nenhuma anotação com esse filtro.</p>'))+(l.length>400?'<p class="soft">Mostrando 400. Filtre por cor ou livro, ou busque uma palavra, para ver as outras.</p>':'');
   fillCards(el);
 }
@@ -992,7 +1005,7 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 let downloads=null;
 const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Conecte à internet, feche e abra de novo. Motivo: '+esc(window.OFFLINE.why||'desconhecido')+'.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p><p id="ustat" class="small soft" role="status">Versão ${VERSAO}.</p>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar agora</button>':'<button class="btn" data-a="fupd">Procurar atualização</button>'}</div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='28/12/2026, 7';
+const VERSAO='28/12/2026, 8';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}
@@ -1114,7 +1127,9 @@ const ACT={
   pbook(e){const b=e.dataset.b;if(COUNTS[b].length===1){dlg.close();goRef([b,1,0]);return}dialog(`<header><h3>${Canon.name(b)}</h3><button class="btn" data-a="pick">Voltar</button></header><div class="grid">${COUNTS[b].map((_,i)=>`<button data-a="goto" data-r="${b}.${i+1}.0">${i+1}</button>`).join('')}</div>`)},
   goto(e){if(dlg.open)dlg.close();goRef(toRef(e.dataset.r))},words,
   filter(e){filter=e.dataset.c;drawMarks()},
-  limpabusca(){busca='';drawMarks();$('#nbusca')?.focus()},
+  limpabusca(){busca='';buscaTags=[];drawMarks();$('#nbusca')?.focus()},
+  tirartag(e){buscaTags.splice(+e.dataset.i,1);drawTags();drawNoteList();$('#nbusca')?.focus()},
+  modobusca(e){buscaModo=e.dataset.m;drawTags();drawNoteList()},
   addfile(){$('#fbook').value='';$('#fbook').click()},addbook:addBook,analyze:e=>analyze(e.dataset.id),stop:stopRun,
   refs(e){openBook=openBook===e.dataset.id?'':e.dataset.id;drawBooks()},
   photos:e=>{if(canSave())photoDialog(e.dataset.id)},
@@ -1160,13 +1175,19 @@ document.addEventListener('click',ev=>{
 document.addEventListener('keydown',ev=>{
   const v=ev.target.closest?.('#text .v');
   if(v&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();toggleVerse(v)}
+  else if(ev.target.id==='nbusca'&&ev.key==='Enter'){ev.preventDefault();if(busca.trim()){guardarPalavras(busca);busca='';ev.target.value=''}drawTags();clearTimeout(buscaTimer);drawNoteList()}
+  else if(ev.target.id==='nbusca'&&ev.key==='Backspace'&&!ev.target.value&&buscaTags.length){buscaTags.pop();drawTags();drawNoteList()}
   else if(ev.key==='Escape'&&!$('#menu').hidden)closeMenu();
   else if(ev.key==='Escape'&&!dlg.open&&!$('#sheet').hidden)ACT.close();
   else if(tab==='ler'&&!dlg.open&&!ev.target.matches?.('input,textarea,select')){if(ev.key==='ArrowLeft')step(-1);if(ev.key==='ArrowRight')step(1)}
 });
 document.addEventListener('input',ev=>{
   if(ev.target.id==='q')pickInput(ev.target.value.trim());
-  if(ev.target.id==='nbusca'){busca=ev.target.value;const b=ev.target.parentNode.querySelector('.limpa');if(!busca&&b)b.remove();else if(busca&&!b)ev.target.insertAdjacentHTML('afterend','<button class="limpa" data-a="limpabusca" aria-label="Limpar a busca">×</button>');clearTimeout(buscaTimer);buscaTimer=setTimeout(drawNoteList,160)}
+  if(ev.target.id==='nbusca'){
+    let v=ev.target.value;const m=v.match(/^(.*)[\s,;]([^\s,;]*)$/s);
+    if(m&&m[1].trim()){guardarPalavras(m[1]);v=m[2];ev.target.value=v}else if(m&&!m[1].trim()){v=m[2];ev.target.value=v}
+    busca=v;drawTags();clearTimeout(buscaTimer);buscaTimer=setTimeout(drawNoteList,160);
+  }
 });
 $('#fcover').onchange=e=>e.target.files[0]&&setCover(e.target.files[0]);
 $('#fbook').onchange=e=>e.target.files[0]&&importFile(e.target.files[0]);

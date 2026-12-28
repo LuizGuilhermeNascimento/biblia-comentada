@@ -2,6 +2,9 @@
 const $=s=>document.querySelector(s),esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const OFF=!!window.OFFLINE; // versão que guarda tudo no aparelho e funciona sem internet
 const COLORS={yellow:'Amarelo',green:'Verde',blue:'Azul',pink:'Rosa',orange:'Laranja'};
+// Toda nota destaca seus versículos; cinza é a cor padrão. Não existe mais destaque sem nota.
+const CORES={gray:'Cinza',...COLORS};
+const corDe=n=>CORES[n?.cor]?n.cor:'gray';
 // Traduções que vêm no app, um arquivo por livro
 const BUILTIN={
   blivre:{name:'Bíblia Livre',short:'BLIVRE',dir:'biblia/',credit:'Bíblia Livre (BLIVRE), Copyright © Diego Santos, Mario Sérgio e Marco Teles, fevereiro de 2018. Licença Creative Commons Atribuição 4.0. Texto original em sites.google.com/site/biblialivre.'},
@@ -69,7 +72,7 @@ async function connect(){
     const m=new Map(s.docs.map(x=>[x.id,x.data()]));
     for(const [p,q]of queue){const [a,b]=p.split('/');if(a===l)q.value?m.set(b,q.value):m.delete(b)}
     data[l]=m;
-    if(!s.metadata.fromCache){loaded.add(l);if(LISTS.every(x=>loaded.has(x))){clearTimeout(slow);banner('');homeNote();syncNotas(true)}}
+    if(!s.metadata.fromCache){loaded.add(l);if(LISTS.every(x=>loaded.has(x))){clearTimeout(slow);banner('');homeNote();migrarDestaques()?.finally(()=>syncNotas(true))??syncNotas(true)}}
     changed(l);
   },e=>{clearTimeout(slow);banner('Perdi a conexão com as suas marcações. Feche e abra a página para tentar de novo.')});
 }
@@ -80,7 +83,7 @@ async function connect(){
 // no aparelho, para funcionar sem internet; ao ter conexão, o app envia o que mudou e traz o que mudou lá.
 // Campos extras de cada nota: np, a página no Notion; pend, mudança que ainda não foi enviada.
 let sincr=null,sincEm=0,sincDe=0,sincAviso=0,testando=null;
-const notaOk=x=>x&&typeof x.t==='string'&&x.t.trim()&&COUNTS[x.b]?.[x.c-1]&&Array.isArray(x.v)&&x.v.length&&x.v.every(v=>Number.isInteger(v)&&v>=1&&v<=COUNTS[x.b][x.c-1]);
+const notaOk=x=>x&&typeof x.t==='string'&&COUNTS[x.b]?.[x.c-1]&&Array.isArray(x.v)&&x.v.length&&x.v.every(v=>Number.isInteger(v)&&v>=1&&v<=COUNTS[x.b][x.c-1]);
 const serv=()=>{const u=mem.get('notasURL'),k=mem.get('notasChave');return u&&k?{u:u.replace(/\/+$/,'').replace(/\/notas$/,''),k}:null};
 async function api(s,path,method='GET',body){
   // Sem a opção cache: no Safari ela acrescenta cabeçalhos que o CORS do servidor antigo recusava.
@@ -91,12 +94,12 @@ async function api(s,path,method='GET',body){
   finally{clearTimeout(tempo)}
   const j=await r.json().catch(()=>({}));
   if(r.status===401)throw Error('a chave do app não confere com a do servidor');
-  if(!r.ok)throw Error(j.erro||'o servidor respondeu '+r.status);
+  if(!r.ok)throw Object.assign(Error(j.erro||'o servidor respondeu '+r.status),{status:r.status});
   return j;
 }
 const semTraco=s=>String(s||'').replace(/-/g,'');
-const envio=(id,n)=>({b:n.b,c:n.c,v:n.v,t:n.t,d:n.d,tr:n.tr||'blivre',src:n.src||'app',app:id,ref:versesLabel(n.b,n.c,n.v)});
-const igual=(a,b)=>a.t===b.t&&a.b===b.b&&a.c===b.c&&a.v.join()===b.v.join()&&(a.tr||'blivre')===(b.tr||'blivre');
+const envio=(id,n)=>({b:n.b,c:n.c,v:n.v,t:n.t||'',d:n.d,tr:n.tr||'blivre',src:n.src||'app',app:id,ref:versesLabel(n.b,n.c,n.v),cor:corDe(n)});
+const igual=(a,b)=>a.t===b.t&&a.b===b.b&&a.c===b.c&&a.v.join()===b.v.join()&&(a.tr||'blivre')===(b.tr||'blivre')&&corDe(a)===corDe(b);
 function syncNotas(agora,avisar){
   const s=serv();
   if(!OFF||!s||mode!=='on'||!loaded.has('notes'))return null;
@@ -105,7 +108,7 @@ function syncNotas(agora,avisar){
   sincEm=Date.now();if(avisar)sincAviso=1;
   if(tab==='ajustes')setTimeout(drawSettings);
   return sincr=(async()=>{
-    let novas=0,aviso='';
+    let novas=0,aviso='',recusadas=0;
     try{
       // 1. Apagadas aqui
       const apagar=mem.get('notasApagar')||[];
@@ -113,7 +116,10 @@ function syncNotas(agora,avisar){
       // 2. Novas ou editadas aqui
       for(const[id,n]of[...data.notes]){
         if(n.np&&!n.pend)continue;
-        const r=n.np?await api(s,'/notas/'+n.np,'PATCH',envio(id,n)):await api(s,'/notas','POST',envio(id,n));
+        let r;
+        // Um servidor antigo recusa nota sem texto; ela fica esperando e as outras seguem
+        try{r=n.np?await api(s,'/notas/'+n.np,'PATCH',envio(id,n)):await api(s,'/notas','POST',envio(id,n))}
+        catch(e){if(e.status===400){recusadas++;continue}throw e}
         const cur=data.notes.get(id);
         if(!cur)continue;
         // Se a nota mudou enquanto era enviada, continua pendente
@@ -124,6 +130,9 @@ function syncNotas(agora,avisar){
       for(const r of notas||[]){
         vistas.add(semTraco(r.id));
         const nota={b:r.b,c:r.c,v:r.v,t:String(r.t||'').trim(),d:r.d||Date.now(),tr:BUILTIN[r.tr]||data.trans.has(r.tr)?r.tr:'blivre',src:r.src==='claude'?'claude':'app',np:r.id};
+        const id0=por.get(semTraco(r.id));
+        // Servidor antigo não manda a cor: fica a do aparelho
+        nota.cor=CORES[r.cor]?r.cor:corDe(id0&&data.notes.get(id0));
         if(!notaOk(nota))continue;
         const id=por.get(semTraco(r.id)),cur=id&&data.notes.get(id);
         if(!cur){await put('notes',r.app&&!data.notes.has(r.app)?r.app:'n-'+semTraco(r.id),nota);novas++}
@@ -134,6 +143,7 @@ function syncNotas(agora,avisar){
       const total=[...data.notes.values()].filter(n=>n.np).length;
       if(sumiu.length>3&&sumiu.length>total/3)aviso=`O Notion não devolveu ${sumiu.length} notas que estão aqui. Não apaguei nenhuma: confira se a base certa está no servidor.`;
       else for(const[id]of sumiu)await put('notes',id,null);
+      if(recusadas&&!aviso)aviso=`${plural(recusadas,'nota sem texto não subiu','notas sem texto não subiram')}: cole o código novo do servidor na Cloudflare.`;
       mem.set('notasSync',{em:Date.now(),erro:aviso});
       if(novas&&!sincAviso)toast(novas===1?'1 nota nova do Notion':novas+' notas novas do Notion');
     }catch(e){mem.set('notasSync',{...mem.get('notasSync'),erro:e?.message||String(e)})}
@@ -313,12 +323,17 @@ async function occDialog(k,n=30){
   if(n>30)dlg.scrollTop=top;
 }
 const interBtn=()=>{const b=$('#inter');b.setAttribute('aria-checked',inter);$('#tools').classList.toggle('on',inter);$('#text').classList.toggle('inter',inter)};
-const hlDoc=()=>data.hl.get(pos[0]+'-'+pos[1])?.v||{};
+// Cor de cada versículo do capítulo, tirada das notas; uma cor viva ganha do cinza
+function coresDoCapitulo(b,c){
+  const h={};
+  for(const n of data.notes.values())if(n.b===b&&n.c===c){const k=corDe(n);for(const v of n.v)if(!h[v]||h[v]==='gray')h[v]=k}
+  return h;
+}
 function paint(){
-  const h=hlDoc(),noted=new Set();
+  const h=coresDoCapitulo(pos[0],pos[1]),noted=new Set();
   for(const n of data.notes.values())if(n.b===pos[0]&&n.c===pos[1])n.v.forEach(v=>noted.add(v));
   for(const e of document.querySelectorAll('#text .v')){
-    const v=+e.dataset.v,l=index.level(keyOf(pos[0],pos[1],v)),c=['v',l,COLORS[h[v]]?h[v]:'',sel.has(v)?'sel':''].filter(Boolean).join(' ');
+    const v=+e.dataset.v,l=index.level(keyOf(pos[0],pos[1],v)),c=['v',l,CORES[h[v]]?h[v]:'',sel.has(v)?'sel':''].filter(Boolean).join(' ');
     if(e.className!==c)e.className=c;
     const has=!!e.querySelector('.n');
     if(noted.has(v)&&!has)e.querySelector('sup').insertAdjacentHTML('afterend','<i class="n" title="Tem nota"></i>');
@@ -355,21 +370,40 @@ function openSheet(title,html){
 function drawSheet(){
   if(sheetChapter){openSheet(Canon.name(pos[0])+' '+pos[1],citeHTML(index.chapter.get(pos[0]+'.'+pos[1])||[]));return}
   if(!sel.size||tab!=='ler'){closeSheet();return}
-  const vs=[...sel].sort((a,b)=>a-b),h=hlDoc(),notes=[...data.notes].filter(([,n])=>n.b===pos[0]&&n.c===pos[1]&&n.v.some(v=>sel.has(v)));
+  const vs=[...sel].sort((a,b)=>a-b),notes=[...data.notes].filter(([,n])=>n.b===pos[0]&&n.c===pos[1]&&n.v.some(v=>sel.has(v)));
   const cites=vs.flatMap(v=>index.verse.get(keyOf(pos[0],pos[1],v))||[]);
-  openSheet(versesLabel(pos[0],pos[1],vs),`<div class="dots">${Object.keys(COLORS).map(c=>`<button class="dot" style="background:var(--${c})" data-a="color" data-c="${c}" aria-label="Destacar em ${COLORS[c].toLowerCase()}" aria-pressed="${vs.every(v=>h[v]===c)}"></button>`).join('')}${vs.some(v=>h[v])?'<button class="btn" data-a="color" data-c="">Limpar</button>':''}</div>
-  <div class="acts"><button class="btn" data-a="note">Anotar</button><button class="btn" data-a="copy">Copiar</button><button class="btn" data-a="compare">Comparar</button></div>
-  ${notes.map(([id,n])=>`<button class="mynote" data-a="note" data-id="${esc(id)}">${esc(n.t)}</button>`).join('')}
+  openSheet(versesLabel(pos[0],pos[1],vs),`<div class="acts"><button class="btn main" data-a="note">Anotar</button><button class="btn" data-a="copy">Copiar</button><button class="btn" data-a="compare">Comparar</button></div>
+  ${notes.map(([id,n])=>`<button class="mynote" data-a="note" data-id="${esc(id)}" style="border-inline-start:6px solid var(--${corDe(n)})">${n.t?esc(n.t):'<span class="soft">Sem texto</span>'}</button>`).join('')}
   ${cites.length?citeHTML(cites):`<p class="soft">${data.books.size?'Nenhum livro seu cita este texto.':'Adicione um livro na aba Livros para ver aqui o que ele diz sobre este texto.'}</p>`}`);
 }
-// Destaques: v guarda a cor de cada versículo; m, quando e em que tradução foi marcado
-function paintVerses(id,vs,c){
-  const d=data.hl.get(id),v={...d?.v},m={...d?.m},now=Date.now();
-  for(const x of vs)if(c){v[x]=c;m[x]=[now,trans]}else{delete v[x];delete m[x]}
-  put('hl',id,Object.keys(v).length?{v,m}:null);
-}
-function setColor(c){
-  if(canSave())paintVerses(pos[0]+'-'+pos[1],sel,c);
+// Destaques antigos (lista hl, sem nota) viram notas com a mesma cor. Se uma nota já cobre
+// os versículos e ainda não tem cor, ela recebe a cor do destaque; o que sobra vira nota sem texto.
+let migrando=null;
+function migrarDestaques(){
+  if(migrando||!data.hl.size)return migrando;
+  return migrando=(async()=>{
+    try{
+      for(const[id,doc]of[...data.hl]){
+        const[b,cs]=id.split('-'),c=+cs,grupos=[];let last;
+        for(const v of Object.keys(doc.v||{}).map(Number).filter(v=>v>0).sort((x,y)=>x-y)){
+          const cor=doc.v[v],[d=0,tr]=doc.m?.[v]||[];
+          if(!COLORS[cor]||!COUNTS[b]?.[c-1]||v>COUNTS[b][c-1])continue;
+          if(last&&v===last.v.at(-1)+1&&cor===last.cor)last.v.push(v);else grupos.push(last={v:[v],cor,d,tr});
+        }
+        for(const g of grupos){
+          const cobertos=new Set();
+          for(const[nid,n]of[...data.notes]){
+            if(n.b!==b||n.c!==c||!n.v.some(v=>g.v.includes(v)))continue;
+            n.v.forEach(v=>g.v.includes(v)&&cobertos.add(v));
+            if(!n.cor)await put('notes',nid,{...n,cor:g.cor,pend:1});
+          }
+          const resto=g.v.filter(v=>!cobertos.has(v)),nid='h-'+b+'-'+c+'-'+resto[0]+'-'+g.cor;
+          if(resto.length&&!data.notes.has(nid))await put('notes',nid,{b,c,v:resto,t:'',d:g.d||Date.now(),tr:BUILTIN[g.tr]||data.trans.has(g.tr)?g.tr:'blivre',cor:g.cor,pend:1});
+        }
+        await put('hl',id,null);
+      }
+    }finally{migrando=null}
+  })();
 }
 async function copyVerses(){
   const vs=[...sel].sort((a,b)=>a-b),t=vs.map(v=>chapter[v-1]).join(' ')+'\n'+versesLabel(pos[0],pos[1],vs)+' ('+transName()+')';
@@ -387,7 +421,7 @@ function openMenu(){
 }
 function chapterNotes(){
   const l=chapterList();
-  dialog(`<header><h3>Anotações de ${esc(Canon.name(pos[0]))} ${pos[1]}</h3>${closeBtn}</header>`+(l.length?`<div>${l.map(([id,n])=>card({...n,v:[...n.v].sort((a,b)=>a-b),tr:trOf(n.tr)},{key:'a anotação',extra:`<button class="nbody" data-a="note" data-id="${esc(id)}">${esc(n.t)}</button>`,edit:`data-a="note" data-id="${esc(id)}"`})).join('')}</div>`:'<p class="soft">Nenhuma anotação neste capítulo. Toque em um versículo e escolha Anotar.</p>'));
+  dialog(`<header><h3>Anotações de ${esc(Canon.name(pos[0]))} ${pos[1]}</h3>${closeBtn}</header>`+(l.length?`<div>${l.map(notaCard).join('')}</div>`:'<p class="soft">Nenhuma anotação neste capítulo. Toque em um versículo e escolha Anotar.</p>'));
   fillCards(dlg);
 }
 
@@ -551,8 +585,8 @@ function swipe(el,scroller){
 swipe(dlg,()=>dlg);swipe($('#sheet'),()=>$('#sheet .in'));
 dlg.addEventListener('close',()=>{draft=null});
 function noteDialog(d){
-  draft=d;
-  dialog(`<header><h3>${esc(versesLabel(d.b,d.c,d.v))}</h3><button class="btn" data-a="dclose">Cancelar</button></header><textarea id="ntext" rows="8" aria-label="Nota" placeholder="Escreva sua nota">${esc(d.t)}</textarea><div class="acts"><button class="btn main" data-a="nsave">Salvar</button>${d.id?'<button class="btn bad" data-a="ndel">Apagar anotação</button>':''}</div>`);
+  draft={...d,cor:corDe(d)};
+  dialog(`<header><h3>${esc(versesLabel(d.b,d.c,d.v))}</h3><button class="btn" data-a="dclose">Cancelar</button></header><textarea id="ntext" rows="8" aria-label="Nota" placeholder="Escreva sua nota">${esc(d.t)}</textarea><div class="dots" role="group" aria-label="Cor do destaque">${colorDots('ncor',draft.cor,'',c=>'Destaque '+CORES[c].toLowerCase())}</div><div class="acts"><button class="btn main" data-a="nsave">Salvar</button>${d.id?'<button class="btn bad" data-a="ndel">Apagar anotação</button>':''}</div>`);
   $('#ntext').focus();
 }
 function pickDialog(){
@@ -588,7 +622,7 @@ let homeDay=0;
 function drawHome(){
   const now=new Date(),h=now.getHours(),v=dailyVerse(now),label=versesLabel(v.b,v.c,v.v);homeDay=v.day;
   const said=new Set(v.v.flatMap(x=>index.verse.get(keyOf(v.b,v.c,x))||[]).map(e=>e.bk)).size;
-  const list=suggestions([...data.cites.values()].filter(d=>data.books.has(d.bk)),data.hl).slice(0,6);
+  const list=suggestions([...data.cites.values()].filter(d=>data.books.has(d.bk)),marcasDasNotas()).slice(0,6);
   const busy=mode==='wait'||(mode==='on'&&!['hl','cites','books'].every(l=>loaded.has(l)));
   $('#v-inicio').innerHTML=`<div class="hi"><h2>${h<5?'Boa noite':h<12?'Bom dia':h<18?'Boa tarde':'Boa noite'}</h2><p class="soft">${now.toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'}).replace(/^./,c=>c.toUpperCase())}</p></div>
   <article class="day">${scene(v.day)}<p>Versículo do dia</p><h3>${esc(label)}</h3><blockquote id="dtext"></blockquote><div class="acts"><button class="btn" data-a="goto" data-r="${v.b}.${v.c}.${v.v[0]}">Ler no contexto</button><button class="btn" data-a="dcopy">Copiar</button></div>${said?`<p class="small" style="margin-top:12px">${said===1?'Um livro seu comenta':said+' livros seus comentam'} este texto.</p>`:''}</article>
@@ -599,12 +633,18 @@ function drawHome(){
   Promise.all(v.v.map(x=>verseText([v.b,v.c,x]))).then(t=>{const s=standalone(t.join(' ').trim()||' ',v.b);el.style.fontSize=(s.length>230?18:s.length>130?21:26)+'px';el.textContent=s},()=>{el.textContent='Não consegui carregar o texto. Confira a conexão.'});
 }
 function suggestDialog(b){
-  const x=suggestions([...data.cites.values()].filter(d=>data.books.has(d.bk)),data.hl).find(y=>y.b===b);
+  const x=suggestions([...data.cites.values()].filter(d=>data.books.has(d.bk)),marcasDasNotas()).find(y=>y.b===b);
   if(x)dialog(`<header><h3>${esc(Canon.name(b))}</h3>${closeBtn}</header><p class="soft">Capítulos com mais comentários e destaques primeiro.</p><div>${x.ch.map(c=>`<button class="row go" data-a="goto" data-r="${b}.${c.c}.0"><span><strong>Capítulo ${c.c}</strong><br><span class="soft">${counts(c)}</span></span>${chevron}</button>`).join('')}</div>`);
 }
 
 // ---------- Marcações ----------
-let kind='hl',filter='',noteBook='',hlBook='';
+// No formato que a tela inicial usa para contar versículos marcados: "LIVRO-capítulo" → {v:{versículo:cor}}
+function marcasDasNotas(){
+  const m=new Map();
+  for(const n of data.notes.values()){const k=n.b+'-'+n.c;if(!m.has(k))m.set(k,{v:{}});for(const v of n.v)m.get(k).v[v]=corDe(n)}
+  return m;
+}
+let filter='',noteBook='';
 const ago=d=>{const m=(Date.now()-d)/6e4,day=m/1440;return m<1?'agora':m<60?Math.floor(m)+' min':day<1?Math.floor(m/60)+' h':day<7?Math.floor(day)+'d':day<30?Math.floor(day/7)+' sem':day<365?Math.floor(day/30)+(day<60?' mês':' meses'):Math.floor(day/365)+(day<730?' ano':' anos')};
 // Cartões: referência, versículo na tradução em que foi marcado e, no destaque, a cor
 const trOf=t=>t&&(BUILTIN[t]||data.trans.has(t))?t:trans;
@@ -619,44 +659,18 @@ function fillCards(el){
     Promise.all(vs.map(v=>verseText([bk,c,v],e.dataset.tr))).then(t=>{const h=t.map((x,i)=>`<sup>${vs[i]}</sup>${esc(x)}`).join(' ');e.innerHTML=color?`<span class="mark" style="background:var(--${color})">${h}</span>`:h},()=>e.textContent='Não consegui carregar o texto.');
   }
 }
-function drawNotes(el,head){
+const notaCard=([id,n])=>card({...n,v:[...n.v].sort((a,b)=>a-b),tr:trOf(n.tr)},{key:'a anotação',color:corDe(n),extra:`<button class="nbody" data-a="note" data-id="${esc(id)}">${n.t?esc(n.t):'<span class="soft">Sem texto. Toque para escrever.</span>'}</button>`,edit:`data-a="note" data-id="${esc(id)}"`});
+function drawMarks(){
+  const el=$('#v-marcas'),head='<h2>Anotações</h2>';
   const all=[...data.notes].sort((a,b)=>b[1].d-a[1].d),books=Canon.ids.filter(b=>all.some(([,n])=>n.b===b));
-  if(!all.length){el.innerHTML=head+'<p class="soft">Toque em um ou mais versículos na leitura e escolha Anotar.</p>';return}
+  if(!all.length){el.innerHTML=head+'<p class="soft">Toque em um ou mais versículos na leitura e escolha Anotar. A nota destaca os versículos em cinza, e você pode trocar a cor.</p>';return}
   if(!books.includes(noteBook))noteBook='';
-  el.innerHTML=head+bookSelect(books,noteBook)+all.filter(([,n])=>!noteBook||n.b===noteBook).map(([id,n])=>card({...n,v:[...n.v].sort((a,b)=>a-b),tr:trOf(n.tr)},{key:'a anotação',extra:`<button class="nbody" data-a="note" data-id="${esc(id)}">${esc(n.t)}</button>`,edit:`data-a="note" data-id="${esc(id)}"`})).join('');
+  const l=all.filter(([,n])=>(!filter||corDe(n)===filter)&&(!noteBook||n.b===noteBook));
+  el.innerHTML=head+`<div class="dots" style="margin-bottom:12px"><button class="btn" data-a="filter" data-c="" aria-pressed="${!filter}">Todas</button>${colorDots('filter',filter,'',c=>'Só '+CORES[c].toLowerCase())}</div>`+bookSelect(books,noteBook)+(l.slice(0,400).map(notaCard).join('')||'<p class="soft">Nenhuma anotação com esse filtro.</p>')+(l.length>400?'<p class="soft">Mostrando 400. Filtre por cor ou livro para ver as outras.</p>':'');
   $('#mbook').onchange=e=>{noteBook=e.target.value;drawMarks()};
   fillCards(el);
 }
-// Versículos seguidos, marcados juntos e com a mesma cor, viram um cartão só
-function highlights(){
-  const l=[];
-  for(const[id,doc]of data.hl){
-    const[b,c]=id.split('-');let last;
-    for(const v of Object.keys(doc.v).map(Number).sort((a,b)=>a-b)){
-      const color=doc.v[v],[d=0,tr]=doc.m?.[v]||[];
-      if(!COLORS[color])continue;
-      if(last&&v===last.v.at(-1)+1&&color===last.color&&d===last.d&&trOf(tr)===last.tr)last.v.push(v);
-      else l.push(last={id,b,c:+c,v:[v],color,d,tr:trOf(tr)});
-    }
-  }
-  return l.sort((x,y)=>y.d-x.d||cmpRef([x.b,x.c,x.v[0]],[y.b,y.c,y.v[0]]));
-}
-const colorDots=(a,cur,attrs,label)=>Object.keys(COLORS).map(c=>`<button class="dot" style="background:var(--${c})" data-a="${a}" data-c="${c}" ${attrs} aria-label="${label(c)}" aria-pressed="${cur===c}"></button>`).join('');
-function drawMarks(){
-  const el=$('#v-marcas'),head=`<h2>Marcações</h2><div class="line"><button data-a="kind" data-k="hl" aria-pressed="${kind==='hl'}">Destaques</button><button data-a="kind" data-k="notes" aria-pressed="${kind==='notes'}">Anotações</button></div>`;
-  if(kind==='notes')return drawNotes(el,head);
-  const all=highlights(),books=Canon.ids.filter(b=>all.some(h=>h.b===b));
-  if(!all.length){el.innerHTML=head+'<p class="soft">Toque em um versículo na leitura e escolha uma cor.</p>';return}
-  if(!books.includes(hlBook))hlBook='';
-  const l=all.filter(h=>(!filter||h.color===filter)&&(!hlBook||h.b===hlBook));
-  el.innerHTML=head+`<div class="dots" style="margin-bottom:12px"><button class="btn" data-a="filter" data-c="" aria-pressed="${!filter}">Todas</button>${colorDots('filter',filter,'',c=>'Só '+COLORS[c].toLowerCase())}</div>`+bookSelect(books,hlBook)+(l.slice(0,400).map(h=>card(h,{key:'o destaque',color:h.color,edit:`data-a="hedit" data-id="${h.id}" data-v="${h.v.join(',')}"`})).join('')||'<p class="soft">Nenhum destaque com esse filtro.</p>')+(l.length>400?'<p class="soft">Mostrando 400. Filtre por cor ou livro para ver os outros.</p>':'');
-  $('#mbook').onchange=e=>{hlBook=e.target.value;drawMarks()};
-  fillCards(el);
-}
-function highlightDialog(e){
-  const{id,v}=e.dataset,[b,c]=id.split('-'),vs=v.split(',').map(Number),cur=data.hl.get(id)?.v[vs[0]],at=`data-id="${id}" data-v="${v}"`;
-  dialog(`<header><h3>${esc(versesLabel(b,+c,vs))}</h3>${closeBtn}</header><div class="dots">${colorDots('hcolor',cur,at,c=>COLORS[c])}</div><div class="acts"><button class="btn bad" data-a="hcolor" data-c="" ${at}>Remover destaque</button></div>`);
-}
+const colorDots=(a,cur,attrs,label)=>Object.keys(CORES).map(c=>`<button class="dot" style="background:var(--${c})" data-a="${a}" data-c="${c}" ${attrs} aria-label="${label(c)}" aria-pressed="${cur===c}"></button>`).join('');
 
 // ---------- Livros ----------
 let run=null,sample=null,limits=null;
@@ -951,7 +965,7 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 let downloads=null;
 const offlineHTML=()=>`<div class="set"><h3>Uso sem internet</h3><p>${window.OFFLINE.ready?'Tudo pronto. O app abre sem internet.':window.OFFLINE.error?'Não consegui guardar o app no aparelho. Conecte à internet, feche e abra de novo. Motivo: '+esc(window.OFFLINE.why||'desconhecido')+'.':'Guardando o app no aparelho…'}</p>${window.OFFLINE.home?'':'<ol><li>No Safari, toque em Compartilhar e em Adicionar à Tela de Início.</li><li>Abra o app pelo ícone, ainda com internet, e espere esta mensagem dizer que está pronto.</li><li>Só então restaure sua cópia, dentro do app aberto pelo ícone.</li></ol>'}<p class="small soft">Destaques, notas e livros ficam só neste aparelho. Baixe uma cópia de vez em quando.</p><p id="ustat" class="small soft" role="status">Versão ${VERSAO}.</p>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar agora</button>':'<button class="btn" data-a="fupd">Procurar atualização</button>'}</div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='28/12/2026, 3';
+const VERSAO='28/12/2026, 4';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}
@@ -1025,6 +1039,7 @@ async function restore(file){
     // Livro que já existe recebe os resumos que faltavam ou uma revisão mais nova (rev)
     for(const[id,d]of obj(j.cites))if(fresh.has(d.bk)||(data.books.has(d.bk)&&(!data.cites.has(id)||done(d)>done(data.cites.get(id))||((d.rev||0)>(data.cites.get(id).rev||0)&&done(d)>=done(data.cites.get(id))))))await put('cites',id,d);
     for(const[id,d]of obj(j.books)){const cur=data.books.get(id);if(fresh.has(id))await put('books',id,d);else if(cur&&!cur.img&&isCover(d.img))await put('books',id,{...cur,img:d.img})}
+    await migrarDestaques();syncNotas(true);
     toast('Cópia restaurada');
   }catch{toast('Este arquivo não é uma cópia deste app, ou não foi possível salvar.',7000)}
 }
@@ -1053,15 +1068,16 @@ const ACT={
   chap(){sel.clear();sheetChapter=true;paint();drawSheet()},
   tall(){$('#sheet').classList.toggle('tall');drawSheet()},
   close(){sel.clear();sheetChapter=false;closeSheet();paint()},
-  color:e=>setColor(e.dataset.c),copy:copyVerses,compare:compareDialog,
+  copy:copyVerses,compare:compareDialog,
   cmpadd:e=>cmpSet([...cmpList().filter(x=>x!==e.dataset.id),e.dataset.id]),cmpdel:e=>cmpSet(cmpList().filter(x=>x!==e.dataset.id)),
-  hedit:highlightDialog,gloss:e=>glossary(e.dataset.k),hcolor(e){if(!canSave())return;paintVerses(e.dataset.id,e.dataset.v.split(',').map(Number),e.dataset.c);dlg.close();if(!e.dataset.c)toast('Destaque removido')},
+  gloss:e=>glossary(e.dataset.k),
   note(e){
     if(!canSave())return;
     const id=e.dataset.id,n=id&&data.notes.get(id);
     noteDialog(n?{id,...n}:{b:pos[0],c:pos[1],v:[...sel].sort((a,b)=>a-b),t:''});
   },
-  nsave(){const t=$('#ntext').value.trim();if(!t){$('#ntext').focus();return}const{id,b,c,v}=draft,old=id&&data.notes.get(id);put('notes',id||uid(),{b,c,v,t,d:Date.now(),tr:draft.tr||trans,...(old?.np?{np:old.np}:{}),...(old?.src?{src:old.src}:{}),pend:1});dlg.close();syncNotas(true)},
+  ncor(e){draft.cor=e.dataset.c;for(const x of dlg.querySelectorAll('[data-a=ncor]'))x.setAttribute('aria-pressed',x.dataset.c===draft.cor)},
+  nsave(){const t=$('#ntext').value.trim();if(!t&&!draft.id){$('#ntext').focus();return}const{id,b,c,v}=draft,old=id&&data.notes.get(id);put('notes',id||uid(),{b,c,v,t,d:Date.now(),tr:draft.tr||trans,cor:draft.cor||'gray',...(old?.np?{np:old.np}:{}),...(old?.src?{src:old.src}:{}),pend:1});dlg.close();syncNotas(true)},
   ndel(){const np=data.notes.get(draft.id)?.np;if(np){const a=mem.get('notasApagar')||[];a.push(np);mem.set('notasApagar',a)}put('notes',draft.id,null);dlg.close();toast('Anotação apagada');syncNotas(true)},
   dclose:()=>dlg.close(),
   ncfg(){const u=$('#nurl').value.trim().replace(/\/+$/,''),k=$('#nchave').value.trim();if(u&&!/^https:\/\/[^\s/]+/.test(u)){toast('O endereço precisa começar com https://');return}mem.set('notasURL',u);if(k)mem.set('notasChave',k);drawSettings();return syncNotas(true,true)},
@@ -1070,7 +1086,7 @@ const ACT={
   async ngera(){const k=[...crypto.getRandomValues(new Uint8Array(24))].map(b=>b.toString(16).padStart(2,'0')).join(''),e=$('#nchave');e.type='text';e.value=k;try{await navigator.clipboard.writeText(k);toast('Chave copiada. Cole no servidor e toque em Salvar.',7000)}catch{toast('Copie a chave do campo, cole no servidor e toque em Salvar.',7000)}},
   pbook(e){const b=e.dataset.b;if(COUNTS[b].length===1){dlg.close();goRef([b,1,0]);return}dialog(`<header><h3>${Canon.name(b)}</h3><button class="btn" data-a="pick">Voltar</button></header><div class="grid">${COUNTS[b].map((_,i)=>`<button data-a="goto" data-r="${b}.${i+1}.0">${i+1}</button>`).join('')}</div>`)},
   goto(e){if(dlg.open)dlg.close();goRef(toRef(e.dataset.r))},words,
-  kind(e){kind=e.dataset.k;drawMarks()},filter(e){filter=e.dataset.c;drawMarks()},
+  filter(e){filter=e.dataset.c;drawMarks()},
   addfile(){$('#fbook').value='';$('#fbook').click()},addbook:addBook,analyze:e=>analyze(e.dataset.id),stop:stopRun,
   refs(e){openBook=openBook===e.dataset.id?'':e.dataset.id;drawBooks()},
   photos:e=>{if(canSave())photoDialog(e.dataset.id)},

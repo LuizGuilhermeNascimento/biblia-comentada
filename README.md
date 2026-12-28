@@ -22,7 +22,9 @@ O app não fala direto com o Notion, que não aceita pedidos de páginas web e e
 
 Variáveis do Worker: `NOTION_TOKEN` e `APP_KEY` (segredos), `DATABASE_ID` e `ALLOWED_ORIGIN`. Os valores fixos estão em `servidor/wrangler.toml`.
 
-Na base, cada nota tem Referência, Texto, Livro (código do app, como `JHN`), Capítulo, Versículos (`16,17` ou `16-18`), Data, Origem (App ou Claude), Tradução e ID no app.
+Na base, cada nota tem Referência, Texto, Livro (código do app, como `JHN`), Capítulo, Versículos (`16,17` ou `16-18`), Data, Origem (App ou Claude), Tradução, Cor e ID no app.
+
+Toda nota destaca seus versículos na cor dela, cinza por padrão. Não existe destaque sem nota: destaques antigos viram notas sem texto, com a mesma cor, na primeira vez que o app abre.
 
 ## Estrutura
 

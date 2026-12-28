@@ -85,9 +85,10 @@ const serv=()=>{const u=mem.get('notasURL'),k=mem.get('notasChave');return u&&k?
 async function api(s,path,method='GET',body){
   // Sem a opção cache: no Safari ela acrescenta cabeçalhos que o CORS do servidor antigo recusava.
   // O servidor já responde com Cache-Control: no-store.
-  let r;
-  try{r=await fetch(s.u+path,{method,headers:{'X-App-Key':s.k,...(body?{'Content-Type':'application/json'}:{})},body:body&&JSON.stringify(body)})}
-  catch{throw Error(navigator.onLine===false?'sem internet':'o servidor não respondeu. Confira o endereço e se o código do servidor está atualizado')}
+  let r;const ctl=new AbortController(),tempo=setTimeout(()=>ctl.abort(),20000);
+  try{r=await fetch(s.u+path,{method,headers:{'X-App-Key':s.k,...(body?{'Content-Type':'application/json'}:{})},body:body&&JSON.stringify(body),signal:ctl.signal})}
+  catch(e){throw Error(navigator.onLine===false?'sem internet':e?.name==='AbortError'?'o servidor demorou mais de 20 segundos':'o navegador não completou o pedido ('+(e?.message||e)+'). Toque em Testar servidor')}
+  finally{clearTimeout(tempo)}
   const j=await r.json().catch(()=>({}));
   if(r.status===401)throw Error('a chave do app não confere com a do servidor');
   if(!r.ok)throw Error(j.erro||'o servidor respondeu '+r.status);
@@ -102,6 +103,7 @@ function syncNotas(agora){
   if(sincr){if(agora)sincDe=1;return sincr}
   if(!agora&&Date.now()-sincEm<60000)return null;
   sincEm=Date.now();
+  if(tab==='ajustes')setTimeout(drawSettings);
   return sincr=(async()=>{
     let novas=0,aviso='';
     try{
@@ -140,10 +142,27 @@ function syncNotas(agora){
 }
 addEventListener('online',()=>syncNotas(true));
 document.addEventListener('visibilitychange',()=>{if(!document.hidden)syncNotas()});
+// Teste em passos, para achar onde a conexão falha sem precisar do console do Safari
+async function testeServidor(){
+  const s=serv(),linhas=[],diz=t=>{linhas.push(t);mem.set('notasTeste',linhas.join('\n'));const e=$('#nteste');if(e)e.textContent=linhas.join('\n')};
+  if(!s){toast('Preencha o endereço e a chave primeiro.');return}
+  diz('Versão do app: '+VERSAO+'. Endereço: '+s.u+'/notas');
+  let r;
+  try{r=await fetch(s.u+'/notas')}
+  catch(e){diz('1. Falhou: não alcancei o servidor ('+(e?.message||e)+'). Confira o endereço e, no servidor, se ALLOWED_ORIGIN é exatamente '+location.origin+'.');return}
+  diz('1. Servidor alcançado, respondeu '+r.status+(r.status===401?' (esperado sem a chave).':'.'));
+  try{r=await fetch(s.u+'/notas',{headers:{'X-App-Key':s.k}})}
+  catch(e){diz('2. Falhou: o navegador bloqueou o pedido com a chave ('+(e?.message||e)+'). O servidor não está liberando o app (CORS): confira ALLOWED_ORIGIN e se o código novo foi publicado.');return}
+  const j=await r.json().catch(()=>({}));
+  if(r.status===401){diz('2. Falhou: a chave do app não confere com a APP_KEY do servidor.');return}
+  if(!r.ok){diz('2. Falhou no Notion: '+(j.erro||'erro '+r.status)+'.');return}
+  diz('2. Tudo certo: o Notion tem '+plural((j.notas||[]).length,'nota.','notas.'));
+  syncNotas(true);
+}
 const notasHTML=()=>{
   const s=mem.get('notasSync'),url=mem.get('notasURL')||'',tem=!!mem.get('notasChave'),pend=[...data.notes.values()].filter(n=>n.pend||!n.np).length;
   const quando=s?.em?'Última sincronização: '+(x=>x==='agora'?x:'há '+x)(ago(s.em))+'.':'';
-  return`<div class="set"><h3>Notas no Notion</h3><p>Suas notas e as que você dita ao Claude ficam na base Notas da Bíblia do Notion. Aqui elas continuam disponíveis sem internet.</p><p class="small soft" role="status">${!url||!tem?'Ainda não ligado ao servidor.':s?.erro?esc(s.erro):quando} ${url&&tem&&pend?plural(pend,'nota esperando envio.','notas esperando envio.'):''}</p><label class="f">Endereço do servidor<input id="nurl" type="text" placeholder="https://biblia-notas.….workers.dev" value="${esc(url)}" autocomplete="off" autocapitalize="off" spellcheck="false"></label><label class="f">Chave do app<input id="nchave" type="password" placeholder="${tem?'Guardada. Escreva outra para trocar':'A mesma chave do servidor'}" autocomplete="off" autocapitalize="off" spellcheck="false"></label><div class="acts"><button class="btn main" data-a="ncfg">Salvar</button><button class="btn" data-a="nsync">Sincronizar agora</button><button class="btn" data-a="ngera">Gerar chave</button></div><p class="small soft">A chave fica só neste aparelho e no servidor.</p></div>`;
+  return`<div class="set"><h3>Notas no Notion</h3><p>Suas notas e as que você dita ao Claude ficam na base Notas da Bíblia do Notion. Aqui elas continuam disponíveis sem internet.</p><p class="small soft" role="status">${!url||!tem?'Ainda não ligado ao servidor.':sincr?'Sincronizando…':s?.erro?esc(s.erro):quando} ${url&&tem&&pend?plural(pend,'nota esperando envio.','notas esperando envio.'):''}</p><label class="f">Endereço do servidor<input id="nurl" type="text" placeholder="https://biblia-notas.….workers.dev" value="${esc(url)}" autocomplete="off" autocapitalize="off" spellcheck="false"></label><label class="f">Chave do app<input id="nchave" type="password" placeholder="${tem?'Guardada. Escreva outra para trocar':'A mesma chave do servidor'}" autocomplete="off" autocapitalize="off" spellcheck="false"></label><div class="acts"><button class="btn main" data-a="ncfg">Salvar</button><button class="btn" data-a="nsync">Sincronizar agora</button><button class="btn" data-a="ngera">Gerar chave</button><button class="btn" data-a="ntest">Testar servidor</button></div><p id="nteste" class="small soft" role="status" style="white-space:pre-line">${esc(mem.get('notasTeste')||'')}</p><p class="small soft">A chave fica só neste aparelho e no servidor.</p></div>`;
 };
 
 // ---------- Texto bíblico ----------
@@ -1039,6 +1058,7 @@ const ACT={
   ndel(){const np=data.notes.get(draft.id)?.np;if(np){const a=mem.get('notasApagar')||[];a.push(np);mem.set('notasApagar',a)}put('notes',draft.id,null);dlg.close();toast('Anotação apagada');syncNotas(true)},
   dclose:()=>dlg.close(),
   ncfg(){const u=$('#nurl').value.trim().replace(/\/+$/,''),k=$('#nchave').value.trim();if(u&&!/^https:\/\/[^\s/]+/.test(u)){toast('O endereço precisa começar com https://');return}mem.set('notasURL',u);if(k)mem.set('notasChave',k);drawSettings();syncNotas(true)},
+  ntest:()=>testeServidor(),
   nsync:()=>{if(!serv()){toast('Preencha o endereço e a chave primeiro.');return}syncNotas(true)},
   async ngera(){const k=[...crypto.getRandomValues(new Uint8Array(24))].map(b=>b.toString(16).padStart(2,'0')).join(''),e=$('#nchave');e.type='text';e.value=k;try{await navigator.clipboard.writeText(k);toast('Chave copiada. Cole no servidor e toque em Salvar.',7000)}catch{toast('Copie a chave do campo, cole no servidor e toque em Salvar.',7000)}},
   pbook(e){const b=e.dataset.b;if(COUNTS[b].length===1){dlg.close();goRef([b,1,0]);return}dialog(`<header><h3>${Canon.name(b)}</h3><button class="btn" data-a="pick">Voltar</button></header><div class="grid">${COUNTS[b].map((_,i)=>`<button data-a="goto" data-r="${b}.${i+1}.0">${i+1}</button>`).join('')}</div>`)},

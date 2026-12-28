@@ -26,6 +26,9 @@ button,input,textarea,select{font:inherit;color:inherit}button{cursor:pointer;bo
 h1,h2,h3,p{margin:0}h2{font-size:32px;line-height:1.1;letter-spacing:-.02em}h3{font-size:18px;line-height:1.3}
 .btn{min-height:44px;padding:8px 18px;border-radius:22px;background:var(--raise);font-weight:600;display:inline-flex;align-items:center;justify-content:center;gap:8px}
 .btn.main{background:var(--ink);color:var(--bg)}.btn.bad{color:var(--bad)}.btn:disabled{opacity:.45;cursor:default}
+/* Carregando: roda girando em botões ocupados e em textos de espera */
+.btn.busy{pointer-events:none;opacity:.75}.btn.busy::before,.carregando::before{content:"";flex:none;width:15px;height:15px;border-radius:50%;border:2px solid currentColor;border-right-color:transparent;animation:gira .7s linear infinite}.carregando::before{display:inline-block;vertical-align:-2px;margin-right:8px}
+@keyframes gira{to{transform:rotate(360deg)}}
 .soft{color:var(--soft)}.small{font-size:14px}.link{font-weight:600;min-height:44px;text-align:start}
 input[type=text],input[type=number],input[type=password],textarea,select{width:100%;min-height:48px;font-size:16px;padding:10px 14px;border:1px solid transparent;border-radius:14px;background:var(--raise)}
 label.f{display:grid;gap:6px;font-weight:600;font-size:14px}

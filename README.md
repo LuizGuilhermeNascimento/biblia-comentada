@@ -1,4 +1,4 @@
-# Bíblia Comentada
+# Jeronymus
 
 Leitor pessoal da Bíblia para iPhone que funciona sem internet, com destaques, notas e comentários extraídos de livros.
 

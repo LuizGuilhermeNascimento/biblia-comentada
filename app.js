@@ -432,7 +432,7 @@ function drawSheet(){
   const cites=vs.flatMap(v=>index.verse.get(keyOf(pos[0],pos[1],v))||[]);
   openSheet(versesLabel(pos[0],pos[1],vs),`<div class="acts"><button class="btn main" data-a="note">Anotar</button><button class="btn" data-a="copy">Copiar</button><button class="btn" data-a="compare">Comparar</button><button class="btn ico" data-a="passfrom" aria-label="Comparar com outra passagem">${IC.colunas}</button></div>
   ${destaqueHTML(vs)}
-  ${notes.map(([id,n])=>`<button class="mynote" data-a="note" data-id="${esc(id)}" style="border-inline-start:6px solid var(--${corDe(n)})">${n.t?esc(n.t):'<span class="soft">Sem texto</span>'}</button>`).join('')}
+  ${notes.map(([id,n])=>deslizavel(id,`<button class="mynote" data-a="note" data-id="${esc(id)}" style="border-inline-start:6px solid var(--${corDe(n)})">${n.t?esc(n.t):'<span class="soft">Sem texto</span>'}</button>`)).join('')}
   ${cites.length?citeHTML(cites):`<p class="soft">${data.books.size?'Nenhum livro seu cita este texto.':'Adicione um livro na aba Livros para ver aqui o que ele diz sobre este texto.'}</p>`}`);
 }
 // Cores no painel: o destaque é uma nota sem texto. Se uma nota já cobre exatamente os versículos, muda a cor dela.
@@ -636,6 +636,42 @@ function passApply(i){
   mem.set('passes',l.slice(0,PMAX));passEd=-1;return passDialog();
 }
 
+// ---------- Deslizar para apagar uma anotação, como no Despertador do iPhone ----------
+const SWW=84;
+const deslizavel=(id,html)=>`<div class="sw"><button class="sw-del" data-a="swdel" data-id="${esc(id)}" aria-label="Apagar anotação" tabindex="-1">${IC.lixo}</button><div class="sw-in">${html}</div></div>`;
+let swT=null,swAberto=null,swFim=0;
+const swPos=(el,x)=>{el.style.transform=x?`translateX(${x}px)`:''};
+function swFecha(w){if(!w)return;w.classList.remove('open');swPos(w.querySelector('.sw-in'),0);if(swAberto===w)swAberto=null}
+function swApaga(id,w){if(!data.notes.has(id))return;apagarNota(id);if(w&&dlg.contains(w))w.remove();toast('Anotação apagada');syncNotas(true)}
+document.addEventListener('touchstart',ev=>{
+  const w=ev.target.closest('.sw');
+  if(swAberto&&swAberto!==w)swFecha(swAberto);
+  if(!w||ev.target.closest('.sw-del')||ev.touches.length>1){swT=null;return}
+  const t=ev.touches[0];swT={w,el:w.querySelector('.sw-in'),x:t.clientX,y:t.clientY,base:w.classList.contains('open')?-SWW:0,drag:false,at:0};
+},{passive:true});
+document.addEventListener('touchmove',ev=>{
+  const g=swT;if(!g)return;
+  const t=ev.touches[0],dx=t.clientX-g.x,dy=t.clientY-g.y;
+  if(!g.drag){if(Math.abs(dy)>Math.abs(dx)){if(Math.abs(dy)>6)swT=null;return}if(Math.abs(dx)<8)return;g.drag=true;g.w.classList.add('drag')}
+  ev.preventDefault();
+  let x=Math.min(0,g.base+dx);if(x>0)x=0;g.at=x;swPos(g.el,x);
+},{passive:false});
+const swSolta=ev=>{
+  const g=swT;swT=null;if(!g?.drag)return;
+  swFim=Date.now();g.w.classList.remove('drag');
+  const larg=g.el.offsetWidth;
+  if(ev.type!=='touchcancel'&&g.at<-larg*.6){
+    // Deslizou até o fim: apaga direto, como no iPhone
+    const id=g.w.querySelector('.sw-del').dataset.id;swPos(g.el,-larg);setTimeout(()=>swApaga(id,g.w),180);return;
+  }
+  if(ev.type!=='touchcancel'&&g.at<-SWW/2){g.w.classList.add('open');swPos(g.el,-SWW);swAberto=g.w}else swFecha(g.w);
+};
+document.addEventListener('touchend',swSolta);document.addEventListener('touchcancel',swSolta);
+// Toque logo depois de deslizar, ou numa anotação aberta, só fecha
+document.addEventListener('click',ev=>{
+  const w=ev.target.closest('.sw');if(!w||ev.target.closest('.sw-del'))return;
+  if(Date.now()-swFim<450||w.classList.contains('open')){ev.preventDefault();ev.stopPropagation();swFecha(w)}
+},true);
 // ---------- Janelas ----------
 const dlg=$('#dlg');let draft=null;
 const dialog=html=>{dlg.classList.remove('gloss','pass','srch');dlg.querySelector('.in').innerHTML=html;// Sem isto o navegador foca a alça de arrastar e desenha o contorno de foco no topo do painel
@@ -881,7 +917,7 @@ function realce(s,termos){
   return out+esc(s.slice(at));
 }
 const notaBate=(n,termos)=>{if(!termos.length)return true;const h=semAcento(n.t||'')+'\n'+semAcento(versesLabel(n.b,n.c,[...n.v].sort((a,b)=>a-b))+' '+Canon.name(n.b));return buscaModo==='qualquer'?termos.some(t=>h.includes(t)):termos.every(t=>h.includes(t))};
-const notaCard=([id,n],termos=[])=>{const v=[...n.v].sort((a,b)=>a-b);if(!Array.isArray(termos))termos=[];return card({...n,v,tr:trOf(n.tr)},{key:'a anotação',color:corDe(n),refHtml:termos.length?realce(versesLabel(n.b,n.c,v),termos):'',extra:`<button class="nbody" data-a="note" data-id="${esc(id)}">${n.t?realce(n.t,termos.filter(t=>t.length>1)):'<span class="soft">Sem texto. Toque para escrever.</span>'}</button>`,edit:`data-a="note" data-id="${esc(id)}"`})};
+const notaCard=([id,n],termos=[])=>{const v=[...n.v].sort((a,b)=>a-b);if(!Array.isArray(termos))termos=[];return deslizavel(id,card({...n,v,tr:trOf(n.tr)},{key:'a anotação',color:corDe(n),refHtml:termos.length?realce(versesLabel(n.b,n.c,v),termos):'',extra:`<button class="nbody" data-a="note" data-id="${esc(id)}">${n.t?realce(n.t,termos.filter(t=>t.length>1)):'<span class="soft">Sem texto. Toque para escrever.</span>'}</button>`,edit:`data-a="note" data-id="${esc(id)}"`}))};
 function drawMarks(){
   const el=$('#v-marcas'),head='<h2>Anotações</h2>';
   const all=[...data.notes].sort((a,b)=>b[1].d-a[1].d),books=Canon.ids.filter(b=>all.some(([,n])=>n.b===b));
@@ -1208,7 +1244,7 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 let downloads=null;
 const offlineHTML=()=>`<div class="set"><div class="cab"><h3>Sem internet</h3>${window.OFFLINE.ready?sinal('ok','O app abre sem internet'):window.OFFLINE.error?sinal('erro','Não consegui guardar o app no aparelho: '+(window.OFFLINE.why||'motivo desconhecido')+'. Conecte à internet, feche e abra de novo.'):sinal('vai','Guardando o app no aparelho')}</div>${window.OFFLINE.home?'':'<ol><li>No Safari, Compartilhar e Adicionar à Tela de Início.</li><li>Abra pelo ícone, com internet.</li></ol>'}<div class="opt"><span>Versão ${VERSAO}</span>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar</button>':`<button class="btn ico" data-a="fupd" aria-label="Procurar atualização" title="Procurar atualização">${IC.sinc}</button>`}</div></div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='29/12/2026, 16';
+const VERSAO='29/12/2026, 17';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}
@@ -1361,7 +1397,7 @@ const ACT={
   tall(){$('#sheet').classList.toggle('tall');drawSheet()},
   close(){sel.clear();sheetChapter=false;closeSheet();paint()},
   copy:copyVerses,compare:compareDialog,
-  vcor:e=>destacar(e.dataset.c),vsem:semDestaque,
+  vcor:e=>destacar(e.dataset.c),vsem:semDestaque,swdel:e=>swApaga(e.dataset.id,e.closest('.sw')),
   passmenu(){passEd=-1;return passDialog()},
   passfrom(){const vs=[...sel].sort((a,b)=>a-b);if(!vs.length)return;mem.set('passes',[{a:[pos[0],pos[1],vs[0]],z:[pos[0],pos[1],vs.at(-1)],tr:trans}]);passEd='new';return passDialog()},
   play(e){mem.set('passLay',e.dataset.k);return passDialog()},

@@ -179,6 +179,9 @@ dialog,#sheet .in{overscroll-behavior:contain}.lw{display:inline;padding:6px 3px
 .grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(56px,1fr));gap:8px}.grid button{min-height:52px;border-radius:14px;background:var(--raise);font-weight:600}.names{columns:2;column-gap:14px}.names button{display:block;width:100%;min-height:46px;text-align:start;font-weight:600;font-size:17px;break-inside:avoid}
 dialog.srch{height:92%}dialog.srch .in{align-content:start}dialog.srch .busca{margin:0}#hres{display:grid}#hres:empty{display:none}#hres>.btn{justify-self:start;margin-bottom:6px}
 #sheet .dot.tira{background:var(--raise);color:var(--soft)}#sheet .dot svg{width:20px;height:20px;fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round}
+/* Deslizar para apagar */
+.sw{position:relative}.sw-in{position:relative;z-index:1;transition:transform .22s ease;touch-action:pan-y}.sw.drag .sw-in{transition:none}.sw .ncard{margin-bottom:0}.sw:has(.ncard){margin-bottom:14px}
+.sw-del{position:absolute;top:50%;right:10px;width:60px;height:60px;margin-top:-30px;border-radius:50%;background:#eb4d4b;color:#fff;display:grid;place-items:center;opacity:0;transform:scale(.5);transition:opacity .18s,transform .18s}.sw.open .sw-del,.sw.drag .sw-del{opacity:1;transform:none}.sw-del svg{width:28px;height:28px;fill:none;stroke:currentColor;stroke-width:1.9;stroke-linecap:round;stroke-linejoin:round}
 /* Comparar passagens */
 dialog.pass{height:92%;width:min(1000px,100%)}dialog.pass .in{align-content:start;gap:14px}dialog.pass header h3{flex:1}dialog.pass header .seg{flex:none}dialog.pass header .seg button{min-width:48px;padding:0 10px}
 dialog.pass svg,#sheet .btn.ico svg{fill:none;stroke:currentColor;stroke-width:1.8;stroke-linecap:round;stroke-linejoin:round;display:block;margin:auto}

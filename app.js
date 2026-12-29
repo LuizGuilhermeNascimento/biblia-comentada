@@ -429,7 +429,7 @@ function drawSheet(){
   if(!sel.size||tab!=='ler'){closeSheet();return}
   const vs=[...sel].sort((a,b)=>a-b),notes=[...data.notes].filter(([,n])=>n.b===pos[0]&&n.c===pos[1]&&n.v.some(v=>sel.has(v)));
   const cites=vs.flatMap(v=>index.verse.get(keyOf(pos[0],pos[1],v))||[]);
-  openSheet(versesLabel(pos[0],pos[1],vs),`<div class="acts"><button class="btn main" data-a="note">Anotar</button><button class="btn" data-a="copy">Copiar</button><button class="btn" data-a="compare">Comparar</button></div>
+  openSheet(versesLabel(pos[0],pos[1],vs),`<div class="acts"><button class="btn main" data-a="note">Anotar</button><button class="btn" data-a="copy">Copiar</button><button class="btn" data-a="compare">Comparar</button><button class="btn ico" data-a="passfrom" aria-label="Comparar com outra passagem">${IC.colunas}</button></div>
   ${notes.map(([id,n])=>`<button class="mynote" data-a="note" data-id="${esc(id)}" style="border-inline-start:6px solid var(--${corDe(n)})">${n.t?esc(n.t):'<span class="soft">Sem texto</span>'}</button>`).join('')}
   ${cites.length?citeHTML(cites):`<p class="soft">${data.books.size?'Nenhum livro seu cita este texto.':'Adicione um livro na aba Livros para ver aqui o que ele diz sobre este texto.'}</p>`}`);
 }
@@ -527,9 +527,91 @@ async function compareDialog(){
     +`<p class="small soft">Os versículos foram pareados automaticamente pelo conteúdo, e um par pode falhar. ${ot?'Grego: Septuaginta de Swete, digitalização de <a href="https://github.com/eliranwong/LXX-Swete-1930" target="_blank" rel="noopener">eliranwong/LXX-Swete-1930</a> (<a href="https://www.gnu.org/licenses/gpl-3.0.html" target="_blank" rel="noopener">GPL-3.0</a>). ':''}Latim: Clementina, domínio público.</p>`);
 }
 
+// ---------- Comparar passagens: trechos diferentes lado a lado ou um embaixo do outro ----------
+// Cada trecho guarda {a:[livro,cap,vers],z:[livro,cap,vers],tr}. A lista e o arranjo ficam neste aparelho.
+const PMAX=4,PVMAX=200;
+let passEd=-1,passNo=0; // passEd: índice do trecho em edição, 'new' para o campo de um trecho novo
+const okRef=r=>Array.isArray(r)&&!!COUNTS[r[0]]?.[r[1]-1]&&r[2]>=1&&r[2]<=COUNTS[r[0]][r[1]-1];
+const passList=()=>{const l=mem.get('passes');return Array.isArray(l)?l.filter(p=>okRef(p?.a)&&okRef(p?.z)&&p.a[0]===p.z[0]).slice(0,PMAX):[]};
+const passLay=()=>mem.get('passLay')==='rows'?'rows':'cols';
+const trExists=id=>!!(BUILTIN[id]||data.trans.has(id));
+const trShort=id=>BUILTIN[id]?.short||data.trans.get(id)?.name||id;
+function passLabel({a,z}){
+  const[b,c,v]=a,last=COUNTS[b][z[1]-1];
+  if(c!==z[1])return Canon.name(b)+' '+c+':'+v+'-'+z[1]+':'+z[2];
+  if(v===1&&z[2]===last)return Canon.name(b)+' '+c;
+  return Canon.name(b)+' '+c+':'+v+(z[2]>v?'-'+z[2]:'');
+}
+// Aceita "Lc 6:20-23", "Lucas 6", "Mt 5.3", "Gn 1:1-2:3" e o nome do livro sozinho
+function parsePass(q){
+  q=String(q||'').trim().replace(/\s+/g,' ');if(!q)return null;
+  const cap=q.replace(/^((?:[1-3]\s*)?)(\p{L})/u,(_,x,y)=>x+y.toUpperCase());
+  const m=Parser.mentions(cap,'pt')[0];let a,z;
+  if(m&&m.a[0]===m.z[0]){a=[...m.a];z=[...m.z]}
+  else{
+    const k=q.match(/^(.*?[^\d\s])\s*(\d+)?(?:\s*[:.,]\s*(\d+)(?:\s*[-–]\s*(\d+))?)?$/),nm=k&&plain(k[1]).replace(/\s+/g,'');
+    const bk=nm&&(BOOKS.find(x=>plain(x[1]).replace(/\s+/g,'')===nm||plain(x[2]).replace(/\s+/g,'')===nm)||BOOKS.find(x=>plain(x[1]).replace(/\s+/g,'').startsWith(nm)));
+    if(!bk)return null;
+    const c=+(k[2]||1),v=+(k[3]||0);a=[bk[0],c,v];z=[bk[0],c,+(k[4]||v)];
+  }
+  const b=a[0],n=COUNTS[b];if(!n?.[a[1]-1])return null;
+  if(!(z[1]>=a[1]&&n[z[1]-1]))z=[b,a[1],z[1]===a[1]?z[2]:a[2]];
+  if(!a[2]){a[2]=1;if(!z[2])z[2]=n[z[1]-1]}
+  if(!z[2])z[2]=n[z[1]-1];
+  a[2]=Math.min(a[2],n[a[1]-1]);z[2]=Math.min(z[2],n[z[1]-1]);
+  if(z[1]===a[1]&&z[2]<a[2])z[2]=a[2];
+  // Trecho grande demais fica nos primeiros versículos
+  let k=0,c=a[1],v=a[2];
+  for(;;){if(++k>=PVMAX||(c===z[1]&&v===z[2]))break;if(v<n[c-1])v++;else{c++;v=1}}
+  return{a,z:[b,c,v],cut:c!==z[1]||v!==z[2]};
+}
+function passVerses({a,z}){
+  const b=a[0],out=[];
+  for(let c=a[1];c<=z[1];c++)for(let v=c===a[1]?a[2]:1;v<=(c===z[1]?z[2]:COUNTS[b][c-1])&&out.length<PVMAX;v++)out.push([c,v]);
+  return out;
+}
+async function passDialog(){
+  const no=++passNo,l=passList(),lay=passLay();
+  if(passEd!=='new'&&(passEd<0||passEd>=l.length))passEd=l.length<2&&l.length<PMAX?'new':-1;
+  const mine=()=>dlg.open&&dlg.querySelector(`[data-pass="${no}"]`);
+  const head=`<header data-pass="${no}"><h3>Comparar</h3><div class="seg" role="group" aria-label="Arranjo">${[['cols',IC.colunas,'Lado a lado'],['rows',IC.pilha,'Um embaixo do outro']].map(([k,i,t])=>`<button data-a="play" data-k="${k}" aria-pressed="${lay===k}" aria-label="${t}">${i}</button>`).join('')}</div>${l.length<PMAX&&passEd!=='new'?`<button class="btn ico" data-a="padd" aria-label="Somar outra passagem">${IC.mais}</button>`:''}${closeBtn}</header>`;
+  const shown=dlg.open&&dlg.querySelector('[data-pass]');
+  // Ao trocar um trecho, a janela continua como está até o texto chegar
+  if(shown)shown.dataset.pass=no;else{dialog(head+'<p class="soft carregando" role="status">Carregando…</p>');dlg.classList.add('pass')}
+  const texts=await Promise.all(l.map(async p=>{
+    try{const bk=await bibleBook(p.a[0],trExists(p.tr)?p.tr:trans);return passVerses(p).map(([c,v])=>[c,v,bk[c-1]?.[v-1]||''])}catch{return null}
+  }));
+  if(!mine())return;
+  const trs=[...Object.keys(BUILTIN),...data.trans.keys()];
+  const editor=(i,val)=>`<div class="pnew"><input type="text" class="pq" data-i="${i}" value="${esc(val)}" placeholder="Ex.: Lc 6:20-23" aria-label="Passagem" autocomplete="off" autocapitalize="words" enterkeyhint="go"><button class="btn ico main" data-a="pok" data-i="${i}" aria-label="Mostrar">${IC.check}</button>${l.length>1?`<button class="btn ico" data-a="pcancel" aria-label="Cancelar">${IC.x}</button>`:''}${i!=='new'?`<button class="btn ico bad" data-a="pdel" data-i="${i}" aria-label="Tirar da comparação">${IC.lixo}</button>`:''}</div>`;
+  const body=(t,a)=>{
+    if(!t)return'<p class="soft">Não consegui abrir este livro. Confira a conexão.</p>';
+    if(!t.some(x=>x[2]))return'<p class="soft">Este trecho não está nesta tradução.</p>';
+    const one=t.length===1;
+    return`<p class="ptx">${t.map(([c,v,x])=>x?(one?'':`<sup>${c!==a[1]&&v===1||(c===a[1]&&v===a[2]&&c!==t.at(-1)[0])?c+':'+v:v}</sup>`)+esc(x):'').join(' ')}</p>`;
+  };
+  const panes=l.map((p,i)=>{
+    const tr=trExists(p.tr)?p.tr:trans;
+    return`<section class="pane">${passEd===i?editor(i,passLabel(p)):`<button class="pref" data-a="pedit" data-i="${i}" aria-label="Trocar ${esc(passLabel(p))}">${esc(passLabel(p))}</button>`}
+    <div class="pbar"><select class="ptr" data-i="${i}" aria-label="Tradução">${trs.map(id=>`<option value="${esc(id)}" ${id===tr?'selected':''}>${esc(trShort(id))}</option>`).join('')}</select><button class="pico" data-a="pgo" data-i="${i}" aria-label="Abrir no leitor">${IC.livro}</button></div>
+    ${body(texts[i],p.a)}</section>`;
+  }).join('')+(passEd==='new'?`<section class="pane">${editor('new','')}</section>`:'');
+  const top=shown?dlg.scrollTop:0,left=shown?dlg.querySelector('.pgrid')?.scrollLeft||0:0;
+  dialog(head+`<div class="pgrid ${lay}">${panes}</div>`);dlg.classList.add('pass');dlg.scrollTop=top;dlg.querySelector('.pgrid').scrollLeft=left;
+  const q=dlg.querySelector('.pq');if(q){q.focus();q.select()}
+}
+function passApply(i){
+  const e=dlg.querySelector(`.pq[data-i="${i}"]`),p=parsePass(e?.value);
+  if(!p){toast('Não reconheci a passagem. Escreva, por exemplo, Lc 6:20-23.');e?.focus();return}
+  if(p.cut)toast('Mostrando os primeiros '+PVMAX+' versículos.');
+  const l=passList(),it={a:p.a,z:p.z};
+  if(i==='new')l.push({...it,tr:l.at(-1)?.tr||trans});else l[+i]={...it,tr:l[+i]?.tr||trans};
+  mem.set('passes',l.slice(0,PMAX));passEd=-1;return passDialog();
+}
+
 // ---------- Janelas ----------
 const dlg=$('#dlg');let draft=null;
-const dialog=html=>{dlg.classList.remove('gloss');dlg.querySelector('.in').innerHTML=html;// Sem isto o navegador foca a alça de arrastar e desenha o contorno de foco no topo do painel
+const dialog=html=>{dlg.classList.remove('gloss','pass');dlg.querySelector('.in').innerHTML=html;// Sem isto o navegador foca a alça de arrastar e desenha o contorno de foco no topo do painel
   if(!dlg.open){dlg.showModal();dlg.focus()}dlg.scrollTop=0};
 const closeBtn='<button class="btn x" data-a="dclose">Fechar</button>';
 // ---------- Glossário de hebraico ----------
@@ -640,7 +722,7 @@ function swipe(el,scroller){
   el.addEventListener('touchend',end);el.addEventListener('touchcancel',end);
 }
 swipe(dlg,()=>dlg);swipe($('#sheet'),()=>$('#sheet .in'));
-dlg.addEventListener('close',()=>{draft=null});
+dlg.addEventListener('close',()=>{draft=null;passEd=-1});
 function noteDialog(d){
   draft={...d,cor:corDe(d)};
   dialog(`<header><h3>${esc(versesLabel(d.b,d.c,d.v))}</h3><button class="btn" data-a="dclose">Cancelar</button></header><textarea id="ntext" rows="8" aria-label="Nota" placeholder="Escreva sua nota">${esc(d.t)}</textarea><div class="dots" role="group" aria-label="Cor do destaque">${colorDots('ncor',draft.cor,'',c=>'Destaque '+CORES[c].toLowerCase())}</div><div class="acts"><button class="btn main" data-a="nsave">Salvar</button>${d.id?'<button class="btn bad" data-a="ndel">Apagar anotação</button>':''}</div>`);
@@ -676,16 +758,52 @@ const SKY=[['#1c1411','#c2521f','#4a2819','#2e1a12','#170f0c'],['#141414','#7a3a
 const scene=n=>{const[a,b,c,d,e]=SKY[n%4],x=70+n*53%230;return`<svg viewBox="0 0 360 430" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset=".85" stop-color="${b}"/></linearGradient></defs><path fill="url(#sky)" d="M0 0h360v430H0z"/><circle cx="${x}" cy="290" r="26" fill="#fff" opacity=".5"/><path fill="${c}" d="M0 318c50-34 88-28 130-4s80 6 120-14 76-20 110 2v128H0z"/><path fill="${d}" d="M0 352c60-26 110-6 160 6s120-30 200-14v86H0z"/><path fill="${e}" d="M0 394c70-26 130-20 190-6s110 2 170-14v56H0z"/></svg>`};
 const counts=x=>[x.d&&plural(x.d,'discutido','discutidos'),x.q&&plural(x.q,'citado','citados'),x.h&&plural(x.h,'destaque','destaques')].filter(Boolean).join(', ');
 let homeDay=0;
+// Busca de versículos por palavras no Início: todas as palavras, em qualquer ordem, sem ligar para acentos
+let hq='',hres=null,hmax=100,hno=0,htimer=0;
+const hnorm=new Map(); // texto sem acento de cada livro, por tradução
+const hsearchHTML=()=>`<div class="busca hbusca" role="search"><div class="campo"><input id="hbusca" type="search" value="${esc(hq)}" placeholder="Buscar na Bíblia" aria-label="Buscar versículos por palavras" autocomplete="off" enterkeyhint="search"><button class="limpa" data-a="hlimpa" aria-label="Limpar a busca" ${hq?'':'hidden'}>×</button></div></div><div id="hres"></div>`;
+async function homeSearch(){
+  const q=hq.trim(),no=++hno,termos=termosDe(q);
+  const cap=q.replace(/^((?:[1-3]\s*)?)(\p{L})/u,(_,a,b)=>a+b.toUpperCase()),m=/\d/.test(q)&&Parser.mentions(cap,'pt')[0],r=m&&Vers.valid(m.a,'common')?m.a:null;
+  if(!termos.length||(q.length<3&&!r)){hres=null;drawHomeRes();return}
+  hres={q,tr:trans,termos,r,hits:[],p:0,done:false,erro:false};hmax=100;
+  const res=hres;drawHomeRes();
+  // Uma referência como "Jo 3:16" só oferece abrir o texto
+  if(r&&/^[1-3]?\s*\p{L}+\.?\s*\d+([:.]\d+)?([-–]\d+)?$/u.test(q)){res.done=true;drawHomeRes();return}
+  for(const[i,b]of Canon.ids.entries()){
+    let t,n;
+    try{t=await bibleBook(b,res.tr)}catch{if(no===hno){res.erro=true;res.done=true;drawHomeRes()}return}
+    if(no!==hno)return;
+    const k=res.tr+'/'+b;if(!hnorm.has(k))hnorm.set(k,t.map(c=>c.map(v=>semAcento(v||''))));n=hnorm.get(k);
+    n.forEach((c,ci)=>c.forEach((v,vi)=>{if(termos.every(x=>v.includes(x)))res.hits.push([b,ci+1,vi+1,t[ci][vi]])}));
+    res.p=Math.round((i+1)/66*100);
+    if(i%8===7)drawHomeRes();
+  }
+  res.done=true;drawHomeRes();
+}
+function drawHomeRes(){
+  const box=$('#hres');if(!box)return;
+  const r=hres;if(!r){box.innerHTML='';return}
+  const abrir=r.r?`<button class="btn main" data-a="goto" data-r="${r.r.join('.')}">Abrir ${esc(refLabel(r.r))}</button>`:'';
+  const n=r.hits.length;
+  box.innerHTML=abrir+(r.done&&!n&&r.r&&!r.erro&&!r.p?'':`<p class="soft small ${r.done?'':'carregando'}" role="status">${r.erro?'A busca parou por falta de conexão.':!r.done?(n?plural(n,'versículo','versículos')+' até agora':'Procurando…')+' '+r.p+'%':n?plural(n,'versículo','versículos')+' em '+esc(transName()):'Nenhum versículo com '+(r.termos.length>1?'essas palavras':'essa palavra')+'.'}</p>`)
+    +r.hits.slice(0,hmax).map(([b,c,v,t])=>`<button class="row" data-a="goto" data-r="${b}.${c}.${v}"><span class="small soft">${esc(refLabel([b,c,v]))}</span><p>${realce(t,r.termos)}</p></button>`).join('')
+    +(n>hmax?`<button class="btn" data-a="hmais" style="margin-top:14px">Mostrar mais ${Math.min(100,n-hmax)}</button>`:'');
+}
 function drawHome(){
   const now=new Date(),h=now.getHours(),v=dailyVerse(now),label=versesLabel(v.b,v.c,v.v);homeDay=v.day;
   const said=new Set(v.v.flatMap(x=>index.verse.get(keyOf(v.b,v.c,x))||[]).map(e=>e.bk)).size;
   const list=suggestions([...data.cites.values()].filter(d=>data.books.has(d.bk)),marcasDasNotas()).slice(0,6);
   const busy=mode==='wait'||(mode==='on'&&!['hl','cites','books'].every(l=>loaded.has(l)));
-  $('#v-inicio').innerHTML=`<div class="hi"><h2>${h<5?'Boa noite':h<12?'Bom dia':h<18?'Boa tarde':'Boa noite'}</h2><p class="soft">${now.toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'}).replace(/^./,c=>c.toUpperCase())}</p></div>
+  const foco=document.activeElement?.id==='hbusca'&&[document.activeElement.selectionStart,document.activeElement.selectionEnd];
+  if(hres&&hres.tr!==trans&&hres.done)setTimeout(homeSearch);
+  $('#v-inicio').innerHTML=`<div class="hi"><h2>${h<5?'Boa noite':h<12?'Bom dia':h<18?'Boa tarde':'Boa noite'}</h2><p class="soft">${now.toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'}).replace(/^./,c=>c.toUpperCase())}</p></div>${hsearchHTML()}
   <article class="day">${scene(v.day)}<p>Versículo do dia</p><h3>${esc(label)}</h3><blockquote id="dtext"></blockquote><div class="acts"><button class="btn" data-a="goto" data-r="${v.b}.${v.c}.${v.v[0]}">Ler no contexto</button><button class="btn" data-a="dcopy">Copiar</button></div>${said?`<p class="small" style="margin-top:12px">${said===1?'Um livro seu comenta':said+' livros seus comentam'} este texto.</p>`:''}</article>
   <button class="tip" data-a="resume"><span class="go"><span><span class="soft">Continuar lendo</span><b>${esc(Canon.name(pos[0])+' '+pos[1])}</b></span>${chevron}</span></button>
   <h3 style="margin-top:14px;font-size:22px">Sugestões para olhar</h3>
   ${list.length?`<p class="soft" style="margin-top:-8px">Os livros da Bíblia com mais comentários e destaques seus.</p>`+list.map(x=>`<div class="tip"><button class="go" data-a="sug" data-b="${x.b}"><span><b>${esc(Canon.name(x.b))}</b><span class="soft">${counts(x)}</span></span>${chevron}</button><div class="refs">${x.ch.slice(0,4).map(c=>`<button data-a="goto" data-r="${x.b}.${c.c}.0" ${c.d?'style="color:var(--key)"':''}>Capítulo ${c.c}</button>`).join('')}</div></div>`).join(''):busy?'<p class="soft">Carregando suas marcações…</p>':'<div class="tip"><p>Quando você destacar versículos ou adicionar um livro, os livros da Bíblia mais marcados aparecem aqui.</p><div class="acts"><button class="btn main" data-tab="livros">Adicionar livro</button></div></div>'}`;
+  drawHomeRes();
+  if(foco){const e=$('#hbusca');e.focus();e.setSelectionRange(...foco)}
   const el=$('#dtext');
   Promise.all(v.v.map(x=>verseText([v.b,v.c,x]))).then(t=>{const s=standalone(t.join(' ').trim()||' ',v.b);el.style.fontSize=(s.length>230?18:s.length>130?21:26)+'px';el.textContent=s},()=>{el.textContent='Não consegui carregar o texto. Confira a conexão.'});
 }
@@ -1062,7 +1180,7 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 let downloads=null;
 const offlineHTML=()=>`<div class="set"><div class="cab"><h3>Sem internet</h3>${window.OFFLINE.ready?sinal('ok','O app abre sem internet'):window.OFFLINE.error?sinal('erro','Não consegui guardar o app no aparelho: '+(window.OFFLINE.why||'motivo desconhecido')+'. Conecte à internet, feche e abra de novo.'):sinal('vai','Guardando o app no aparelho')}</div>${window.OFFLINE.home?'':'<ol><li>No Safari, Compartilhar e Adicionar à Tela de Início.</li><li>Abra pelo ícone, com internet.</li></ol>'}<div class="opt"><span>Versão ${VERSAO}</span>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar</button>':`<button class="btn ico" data-a="fupd" aria-label="Procurar atualização" title="Procurar atualização">${IC.sinc}</button>`}</div></div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='28/12/2026, 13';
+const VERSAO='29/12/2026, 14';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}
@@ -1093,7 +1211,11 @@ const IC=Object.fromEntries(Object.entries({
   chave:'<circle cx="8" cy="15" r="4"/><path d="M11 12l9-9M17 6l3 3M14.5 8.5l2.5 2.5"/>',
   teste:'<path d="M3 12h4l3-7 4 14 3-7h4"/>',
   baixar:'<path d="M12 4v11M7 10.5l5 5 5-5M5 20h14"/>',
-  enviar:'<path d="M12 16V5M7 9.5l5-5 5 5M5 20h14"/>'
+  enviar:'<path d="M12 16V5M7 9.5l5-5 5 5M5 20h14"/>',
+  colunas:'<rect x="3.5" y="4.5" width="7" height="15" rx="1.8"/><rect x="13.5" y="4.5" width="7" height="15" rx="1.8"/>',
+  pilha:'<rect x="4.5" y="3.5" width="15" height="7" rx="1.8"/><rect x="4.5" y="13.5" width="15" height="7" rx="1.8"/>',
+  lixo:'<path d="M4.5 7h15M9.5 7V4.5h5V7M6.5 7l1 13h9l1-13"/>',
+  livro:'<path d="M12 6c-2-1.6-5-2-8-1.6V18c3-.4 6 0 8 1.6 2-1.6 5-2 8-1.6V4.4C17 4 14 4.4 12 6zM12 6v13.5"/>'
 }).map(([k,d])=>[k,`<svg viewBox="0 0 24 24" aria-hidden="true">${d}</svg>`]));
 // Sinal de estado: toque mostra o detalhe num aviso
 const sinal=(tipo,txt,ic=tipo==='ok'?IC.check:IC.x)=>tipo==='vai'?`<span class="sinal vai" role="status" aria-label="${esc(txt)}"></span>`:`<button class="sinal ${tipo}" data-a="diz" data-t="${esc(txt)}" aria-label="${esc(txt)}">${ic}</button>`;
@@ -1194,7 +1316,9 @@ function setTab(t){
 const look=()=>{const m=mem.get('theme')||'dark';document.documentElement.style.colorScheme=m==='auto'?'light dark':m;const c=$('meta[name=theme-color]');if(c)c.content=getComputedStyle(document.body).backgroundColor;const t=$('#text');t.style.setProperty('--fs',(mem.get('size')||20)+'px');t.classList.toggle('lines',!!mem.get('lines'));interBtn()};
 const toRef=s=>{const[b,c,v]=s.split('.');return[b,+c,+v]};
 const ACT={
-  resume:()=>setTab('ler'),sug:e=>suggestDialog(e.dataset.b),
+  resume:()=>setTab('ler'),
+  hlimpa(){hq='';hres=null;hno++;clearTimeout(htimer);const e=$('#hbusca');e.value='';e.nextElementSibling.hidden=true;drawHomeRes();e.focus()},
+  hmais(){hmax+=100;drawHomeRes()},sug:e=>suggestDialog(e.dataset.b),
   async dcopy(){const v=dailyVerse(new Date());try{await navigator.clipboard.writeText($('#dtext').textContent+'\n'+versesLabel(v.b,v.c,v.v)+' ('+transName()+')');toast('Copiado')}catch{toast('O navegador não deixou copiar.')}},
   tools:()=>$('#menu').hidden?openMenu():closeMenu(),menuclose:closeMenu,chnotes:chapterNotes,
   inter(){inter=!inter;mem.set('inter',inter);interBtn();openChapter()},
@@ -1208,6 +1332,15 @@ const ACT={
   tall(){$('#sheet').classList.toggle('tall');drawSheet()},
   close(){sel.clear();sheetChapter=false;closeSheet();paint()},
   copy:copyVerses,compare:compareDialog,
+  passmenu(){passEd=-1;return passDialog()},
+  passfrom(){const vs=[...sel].sort((a,b)=>a-b);if(!vs.length)return;mem.set('passes',[{a:[pos[0],pos[1],vs[0]],z:[pos[0],pos[1],vs.at(-1)],tr:trans}]);passEd='new';return passDialog()},
+  play(e){mem.set('passLay',e.dataset.k);return passDialog()},
+  padd(){passEd='new';return passDialog()},
+  pedit(e){passEd=+e.dataset.i;return passDialog()},
+  pcancel(){passEd=-1;return passDialog()},
+  pok:e=>passApply(e.dataset.i),
+  pdel(e){const l=passList();l.splice(+e.dataset.i,1);mem.set('passes',l);passEd=-1;return passDialog()},
+  pgo(e){const p=passList()[+e.dataset.i];if(!p)return;dlg.close();goRef(p.a)},
   cmpadd:e=>cmpSet([...cmpList().filter(x=>x!==e.dataset.id),e.dataset.id]),cmpdel:e=>cmpSet(cmpList().filter(x=>x!==e.dataset.id)),
   gloss:e=>glossary(e.dataset.k),
   note(e){
@@ -1278,18 +1411,22 @@ document.addEventListener('keydown',ev=>{
   if(v&&(ev.key==='Enter'||ev.key===' ')){ev.preventDefault();toggleVerse(v)}
   else if(ev.target.id==='nbusca'&&ev.key==='Enter'){ev.preventDefault();if(busca.trim()){guardarPalavras(busca);busca='';ev.target.value=''}drawTags();clearTimeout(buscaTimer);drawNoteList()}
   else if(ev.target.id==='nbusca'&&ev.key==='Backspace'&&!ev.target.value&&buscaTags.length){buscaTags.pop();drawTags();drawNoteList()}
+  else if(ev.target.id==='hbusca'&&ev.key==='Enter'){ev.preventDefault();clearTimeout(htimer);if(!hres||hres.q!==hq.trim())homeSearch();ev.target.blur()}
+  else if(ev.target.matches?.('.pq')&&ev.key==='Enter'){ev.preventDefault();const b=ev.target.parentNode.querySelector('[data-a=pok]');ocupado(b,passApply(ev.target.dataset.i))}
   else if(ev.key==='Escape'&&!$('#menu').hidden)closeMenu();
   else if(ev.key==='Escape'&&!dlg.open&&!$('#sheet').hidden)ACT.close();
   else if(tab==='ler'&&!dlg.open&&!ev.target.matches?.('input,textarea,select')){if(ev.key==='ArrowLeft')step(-1);if(ev.key==='ArrowRight')step(1)}
 });
 document.addEventListener('input',ev=>{
   if(ev.target.id==='q')pickInput(ev.target.value.trim());
+  if(ev.target.id==='hbusca'){hq=ev.target.value;ev.target.nextElementSibling.hidden=!hq;clearTimeout(htimer);htimer=setTimeout(homeSearch,hq.trim()?400:0)}
   if(ev.target.id==='nbusca'){
     let v=ev.target.value;const m=v.match(/^(.*)[\s,;]([^\s,;]*)$/s);
     if(m&&m[1].trim()){guardarPalavras(m[1]);v=m[2];ev.target.value=v}else if(m&&!m[1].trim()){v=m[2];ev.target.value=v}
     busca=v;drawTags();clearTimeout(buscaTimer);buscaTimer=setTimeout(drawNoteList,160);
   }
 });
+document.addEventListener('change',ev=>{if(ev.target.matches('.ptr')){const l=passList(),i=+ev.target.dataset.i;if(!l[i])return;l[i].tr=ev.target.value;mem.set('passes',l);passDialog()}});
 $('#fcover').onchange=e=>e.target.files[0]&&setCover(e.target.files[0]);
 $('#fbook').onchange=e=>e.target.files[0]&&importFile(e.target.files[0]);
 $('#fphoto').onchange=e=>readPhotos([...e.target.files]);

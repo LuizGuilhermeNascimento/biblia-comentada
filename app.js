@@ -611,7 +611,7 @@ function passApply(i){
 
 // ---------- Janelas ----------
 const dlg=$('#dlg');let draft=null;
-const dialog=html=>{dlg.classList.remove('gloss','pass');dlg.querySelector('.in').innerHTML=html;// Sem isto o navegador foca a alça de arrastar e desenha o contorno de foco no topo do painel
+const dialog=html=>{dlg.classList.remove('gloss','pass','srch');dlg.querySelector('.in').innerHTML=html;// Sem isto o navegador foca a alça de arrastar e desenha o contorno de foco no topo do painel
   if(!dlg.open){dlg.showModal();dlg.focus()}dlg.scrollTop=0};
 const closeBtn='<button class="btn x" data-a="dclose">Fechar</button>';
 // ---------- Glossário de hebraico ----------
@@ -758,7 +758,7 @@ const SKY=[['#1c1411','#c2521f','#4a2819','#2e1a12','#170f0c'],['#141414','#7a3a
 const scene=n=>{const[a,b,c,d,e]=SKY[n%4],x=70+n*53%230;return`<svg viewBox="0 0 360 430" preserveAspectRatio="xMidYMax slice" aria-hidden="true"><defs><linearGradient id="sky" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${a}"/><stop offset=".85" stop-color="${b}"/></linearGradient></defs><path fill="url(#sky)" d="M0 0h360v430H0z"/><circle cx="${x}" cy="290" r="26" fill="#fff" opacity=".5"/><path fill="${c}" d="M0 318c50-34 88-28 130-4s80 6 120-14 76-20 110 2v128H0z"/><path fill="${d}" d="M0 352c60-26 110-6 160 6s120-30 200-14v86H0z"/><path fill="${e}" d="M0 394c70-26 130-20 190-6s110 2 170-14v56H0z"/></svg>`};
 const counts=x=>[x.d&&plural(x.d,'discutido','discutidos'),x.q&&plural(x.q,'citado','citados'),x.h&&plural(x.h,'destaque','destaques')].filter(Boolean).join(', ');
 let homeDay=0;
-// Busca de versículos por palavras no Início: todas as palavras, em qualquer ordem, sem ligar para acentos
+// Pesquisar, no menu de ferramentas da leitura: versículos com todas as palavras, em qualquer ordem, sem ligar para acentos
 let hq='',hres=null,hmax=100,hno=0,htimer=0;
 const hnorm=new Map(); // texto sem acento de cada livro, por tradução
 const hsearchHTML=()=>`<div class="busca hbusca" role="search"><div class="campo"><input id="hbusca" type="search" value="${esc(hq)}" placeholder="Buscar na Bíblia" aria-label="Buscar versículos por palavras" autocomplete="off" enterkeyhint="search"><button class="limpa" data-a="hlimpa" aria-label="Limpar a busca" ${hq?'':'hidden'}>×</button></div></div><div id="hres"></div>`;
@@ -781,6 +781,11 @@ async function homeSearch(){
   }
   res.done=true;drawHomeRes();
 }
+function searchDialog(){
+  dialog(`<header><h3>Pesquisar</h3>${closeBtn}</header>${hsearchHTML()}`);dlg.classList.add('srch');
+  if(hres&&hres.tr!==trans)homeSearch();else drawHomeRes();
+  const e=$('#hbusca');e.focus();e.select();
+}
 function drawHomeRes(){
   const box=$('#hres');if(!box)return;
   const r=hres;if(!r){box.innerHTML='';return}
@@ -795,15 +800,11 @@ function drawHome(){
   const said=new Set(v.v.flatMap(x=>index.verse.get(keyOf(v.b,v.c,x))||[]).map(e=>e.bk)).size;
   const list=suggestions([...data.cites.values()].filter(d=>data.books.has(d.bk)),marcasDasNotas()).slice(0,6);
   const busy=mode==='wait'||(mode==='on'&&!['hl','cites','books'].every(l=>loaded.has(l)));
-  const foco=document.activeElement?.id==='hbusca'&&[document.activeElement.selectionStart,document.activeElement.selectionEnd];
-  if(hres&&hres.tr!==trans&&hres.done)setTimeout(homeSearch);
-  $('#v-inicio').innerHTML=`<div class="hi"><h2>${h<5?'Boa noite':h<12?'Bom dia':h<18?'Boa tarde':'Boa noite'}</h2><p class="soft">${now.toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'}).replace(/^./,c=>c.toUpperCase())}</p></div>${hsearchHTML()}
+  $('#v-inicio').innerHTML=`<div class="hi"><h2>${h<5?'Boa noite':h<12?'Bom dia':h<18?'Boa tarde':'Boa noite'}</h2><p class="soft">${now.toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'}).replace(/^./,c=>c.toUpperCase())}</p></div>
   <article class="day">${scene(v.day)}<p>Versículo do dia</p><h3>${esc(label)}</h3><blockquote id="dtext"></blockquote><div class="acts"><button class="btn" data-a="goto" data-r="${v.b}.${v.c}.${v.v[0]}">Ler no contexto</button><button class="btn" data-a="dcopy">Copiar</button></div>${said?`<p class="small" style="margin-top:12px">${said===1?'Um livro seu comenta':said+' livros seus comentam'} este texto.</p>`:''}</article>
   <button class="tip" data-a="resume"><span class="go"><span><span class="soft">Continuar lendo</span><b>${esc(Canon.name(pos[0])+' '+pos[1])}</b></span>${chevron}</span></button>
   <h3 style="margin-top:14px;font-size:22px">Sugestões para olhar</h3>
   ${list.length?`<p class="soft" style="margin-top:-8px">Os livros da Bíblia com mais comentários e destaques seus.</p>`+list.map(x=>`<div class="tip"><button class="go" data-a="sug" data-b="${x.b}"><span><b>${esc(Canon.name(x.b))}</b><span class="soft">${counts(x)}</span></span>${chevron}</button><div class="refs">${x.ch.slice(0,4).map(c=>`<button data-a="goto" data-r="${x.b}.${c.c}.0" ${c.d?'style="color:var(--key)"':''}>Capítulo ${c.c}</button>`).join('')}</div></div>`).join(''):busy?'<p class="soft">Carregando suas marcações…</p>':'<div class="tip"><p>Quando você destacar versículos ou adicionar um livro, os livros da Bíblia mais marcados aparecem aqui.</p><div class="acts"><button class="btn main" data-tab="livros">Adicionar livro</button></div></div>'}`;
-  drawHomeRes();
-  if(foco){const e=$('#hbusca');e.focus();e.setSelectionRange(...foco)}
   const el=$('#dtext');
   Promise.all(v.v.map(x=>verseText([v.b,v.c,x]))).then(t=>{const s=standalone(t.join(' ').trim()||' ',v.b);el.style.fontSize=(s.length>230?18:s.length>130?21:26)+'px';el.textContent=s},()=>{el.textContent='Não consegui carregar o texto. Confira a conexão.'});
 }
@@ -1180,7 +1181,7 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 let downloads=null;
 const offlineHTML=()=>`<div class="set"><div class="cab"><h3>Sem internet</h3>${window.OFFLINE.ready?sinal('ok','O app abre sem internet'):window.OFFLINE.error?sinal('erro','Não consegui guardar o app no aparelho: '+(window.OFFLINE.why||'motivo desconhecido')+'. Conecte à internet, feche e abra de novo.'):sinal('vai','Guardando o app no aparelho')}</div>${window.OFFLINE.home?'':'<ol><li>No Safari, Compartilhar e Adicionar à Tela de Início.</li><li>Abra pelo ícone, com internet.</li></ol>'}<div class="opt"><span>Versão ${VERSAO}</span>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar</button>':`<button class="btn ico" data-a="fupd" aria-label="Procurar atualização" title="Procurar atualização">${IC.sinc}</button>`}</div></div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='29/12/2026, 14';
+const VERSAO='29/12/2026, 15';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}
@@ -1320,6 +1321,7 @@ const ACT={
   hlimpa(){hq='';hres=null;hno++;clearTimeout(htimer);const e=$('#hbusca');e.value='';e.nextElementSibling.hidden=true;drawHomeRes();e.focus()},
   hmais(){hmax+=100;drawHomeRes()},sug:e=>suggestDialog(e.dataset.b),
   async dcopy(){const v=dailyVerse(new Date());try{await navigator.clipboard.writeText($('#dtext').textContent+'\n'+versesLabel(v.b,v.c,v.v)+' ('+transName()+')');toast('Copiado')}catch{toast('O navegador não deixou copiar.')}},
+  pesquisar:searchDialog,
   tools:()=>$('#menu').hidden?openMenu():closeMenu(),menuclose:closeMenu,chnotes:chapterNotes,
   inter(){inter=!inter;mem.set('inter',inter);interBtn();openChapter()},
   word:e=>wordDialog(e),lemma:e=>lemmaDialog(e),grab:e=>dismiss(e.closest('#sheet,dialog')),occ:e=>occDialog(e.dataset.k,+e.dataset.n||30),

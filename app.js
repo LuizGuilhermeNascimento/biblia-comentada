@@ -654,16 +654,12 @@ document.addEventListener('touchmove',ev=>{
   const t=ev.touches[0],dx=t.clientX-g.x,dy=t.clientY-g.y;
   if(!g.drag){if(Math.abs(dy)>Math.abs(dx)){if(Math.abs(dy)>6)swT=null;return}if(Math.abs(dx)<8)return;g.drag=true;g.w.classList.add('drag')}
   ev.preventDefault();
-  let x=Math.min(0,g.base+dx);if(x>0)x=0;g.at=x;swPos(g.el,x);
+  let x=Math.min(0,g.base+dx);if(x<-SWW)x=-SWW-(-SWW-x)*.25;g.at=x;swPos(g.el,x);
 },{passive:false});
 const swSolta=ev=>{
   const g=swT;swT=null;if(!g?.drag)return;
   swFim=Date.now();g.w.classList.remove('drag');
-  const larg=g.el.offsetWidth;
-  if(ev.type!=='touchcancel'&&g.at<-larg*.6){
-    // Deslizou até o fim: apaga direto, como no iPhone
-    const id=g.w.querySelector('.sw-del').dataset.id;swPos(g.el,-larg);setTimeout(()=>swApaga(id,g.w),180);return;
-  }
+  // Deslizar nunca apaga: só mostra a lixeira, que apaga quando tocada
   if(ev.type!=='touchcancel'&&g.at<-SWW/2){g.w.classList.add('open');swPos(g.el,-SWW);swAberto=g.w}else swFecha(g.w);
 };
 document.addEventListener('touchend',swSolta);document.addEventListener('touchcancel',swSolta);
@@ -1244,7 +1240,7 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 let downloads=null;
 const offlineHTML=()=>`<div class="set"><div class="cab"><h3>Sem internet</h3>${window.OFFLINE.ready?sinal('ok','O app abre sem internet'):window.OFFLINE.error?sinal('erro','Não consegui guardar o app no aparelho: '+(window.OFFLINE.why||'motivo desconhecido')+'. Conecte à internet, feche e abra de novo.'):sinal('vai','Guardando o app no aparelho')}</div>${window.OFFLINE.home?'':'<ol><li>No Safari, Compartilhar e Adicionar à Tela de Início.</li><li>Abra pelo ícone, com internet.</li></ol>'}<div class="opt"><span>Versão ${VERSAO}</span>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar</button>':`<button class="btn ico" data-a="fupd" aria-label="Procurar atualização" title="Procurar atualização">${IC.sinc}</button>`}</div></div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='29/12/2026, 17';
+const VERSAO='29/12/2026, 18';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}

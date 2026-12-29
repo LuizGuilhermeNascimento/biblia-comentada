@@ -383,7 +383,8 @@ const interBtn=()=>{const b=$('#inter');b.setAttribute('aria-checked',inter);$('
 // Cor de cada versículo do capítulo, tirada das notas; uma cor viva ganha do cinza
 function coresDoCapitulo(b,c){
   const h={};
-  for(const n of data.notes.values())if(n.b===b&&n.c===c){const k=corDe(n);for(const v of n.v)if(!h[v]||h[v]==='gray')h[v]=k}
+  const d={};
+  for(const n of data.notes.values())if(n.b===b&&n.c===c){const k=corDe(n);for(const v of n.v)if(!h[v]||(h[v]==='gray'&&k!=='gray')||(k!=='gray'&&(n.d||0)>d[v])){h[v]=k;d[v]=n.d||0}}
   return h;
 }
 function paint(){
@@ -430,8 +431,34 @@ function drawSheet(){
   const vs=[...sel].sort((a,b)=>a-b),notes=[...data.notes].filter(([,n])=>n.b===pos[0]&&n.c===pos[1]&&n.v.some(v=>sel.has(v)));
   const cites=vs.flatMap(v=>index.verse.get(keyOf(pos[0],pos[1],v))||[]);
   openSheet(versesLabel(pos[0],pos[1],vs),`<div class="acts"><button class="btn main" data-a="note">Anotar</button><button class="btn" data-a="copy">Copiar</button><button class="btn" data-a="compare">Comparar</button><button class="btn ico" data-a="passfrom" aria-label="Comparar com outra passagem">${IC.colunas}</button></div>
+  ${destaqueHTML(vs)}
   ${notes.map(([id,n])=>`<button class="mynote" data-a="note" data-id="${esc(id)}" style="border-inline-start:6px solid var(--${corDe(n)})">${n.t?esc(n.t):'<span class="soft">Sem texto</span>'}</button>`).join('')}
   ${cites.length?citeHTML(cites):`<p class="soft">${data.books.size?'Nenhum livro seu cita este texto.':'Adicione um livro na aba Livros para ver aqui o que ele diz sobre este texto.'}</p>`}`);
+}
+// Cores no painel: o destaque é uma nota sem texto. Se uma nota já cobre exatamente os versículos, muda a cor dela.
+const notasSel=()=>[...data.notes].filter(([,n])=>n.b===pos[0]&&n.c===pos[1]&&n.v.some(v=>sel.has(v)));
+const mesmaSel=l=>{const k=[...sel].sort((a,b)=>a-b).join();return l.find(([,n])=>[...n.v].sort((a,b)=>a-b).join()===k)};
+function destaqueHTML(vs){
+  const l=notasSel(),m=mesmaSel(l),h=coresDoCapitulo(pos[0],pos[1]),cs=new Set(vs.map(v=>h[v]||''));
+  const cur=m?corDe(m[1]):cs.size===1?[...cs][0]:'';
+  const tira=l.some(([,n])=>!n.t)||(m&&corDe(m[1])!=='gray');
+  return`<div class="dots" role="group" aria-label="Cor do destaque">${colorDots('vcor',cur,'',c=>'Destacar em '+CORES[c].toLowerCase())}${tira?`<button class="dot tira" data-a="vsem" aria-label="Tirar destaque">${IC.x}</button>`:''}</div>`;
+}
+function apagarNota(id){const np=data.notes.get(id)?.np;if(np){const a=mem.get('notasApagar')||[];a.push(np);mem.set('notasApagar',a)}return put('notes',id,null)}
+// Notas sem texto perdem os versículos escolhidos; a que fica vazia é apagada
+function tirarSemTexto(l){for(const[id,n]of l){if(n.t)continue;const r=n.v.filter(v=>!sel.has(v));r.length?put('notes',id,{...n,v:r,pend:1}):apagarNota(id)}}
+function destacar(cor){
+  if(!canSave()||!sel.size)return;
+  const l=notasSel(),m=mesmaSel(l);
+  if(m)put('notes',m[0],{...m[1],cor,d:m[1].t?m[1].d:Date.now(),pend:1});
+  else{tirarSemTexto(l);put('notes',uid(),{b:pos[0],c:pos[1],v:[...sel].sort((a,b)=>a-b),t:'',d:Date.now(),tr:trans,cor,pend:1})}
+  ACT.close();syncNotas(true);
+}
+function semDestaque(){
+  if(!canSave()||!sel.size)return;
+  const l=notasSel(),m=mesmaSel(l);
+  tirarSemTexto(l);if(m&&m[1].t)put('notes',m[0],{...m[1],cor:'gray',pend:1});
+  ACT.close();syncNotas(true);
 }
 // Destaques antigos (lista hl, sem nota) viram notas com a mesma cor. Se uma nota já cobre
 // os versículos e ainda não tem cor, ela recebe a cor do destaque; o que sobra vira nota sem texto.
@@ -1181,7 +1208,7 @@ function stopRun(){run?.ctl.abort();run=null;drawBooks()}
 let downloads=null;
 const offlineHTML=()=>`<div class="set"><div class="cab"><h3>Sem internet</h3>${window.OFFLINE.ready?sinal('ok','O app abre sem internet'):window.OFFLINE.error?sinal('erro','Não consegui guardar o app no aparelho: '+(window.OFFLINE.why||'motivo desconhecido')+'. Conecte à internet, feche e abra de novo.'):sinal('vai','Guardando o app no aparelho')}</div>${window.OFFLINE.home?'':'<ol><li>No Safari, Compartilhar e Adicionar à Tela de Início.</li><li>Abra pelo ícone, com internet.</li></ol>'}<div class="opt"><span>Versão ${VERSAO}</span>${window.OFFLINE.update?'<button class="btn main" data-a="reload">Atualizar</button>':`<button class="btn ico" data-a="fupd" aria-label="Procurar atualização" title="Procurar atualização">${IC.sinc}</button>`}</div></div>`;
 // Versão nova: recarrega sozinho se a pessoa não estiver no meio de algo; senão, mostra um botão
-const VERSAO='29/12/2026, 15';
+const VERSAO='29/12/2026, 16';
 addEventListener('app-update',()=>{
   if(!dlg.open&&!run&&!sel.size&&(document.hidden||(performance.now()<60000&&$('#main').scrollTop<40)))location.reload();
   else{$('#upd').hidden=false;if(tab==='ajustes')drawSettings()}
@@ -1334,6 +1361,7 @@ const ACT={
   tall(){$('#sheet').classList.toggle('tall');drawSheet()},
   close(){sel.clear();sheetChapter=false;closeSheet();paint()},
   copy:copyVerses,compare:compareDialog,
+  vcor:e=>destacar(e.dataset.c),vsem:semDestaque,
   passmenu(){passEd=-1;return passDialog()},
   passfrom(){const vs=[...sel].sort((a,b)=>a-b);if(!vs.length)return;mem.set('passes',[{a:[pos[0],pos[1],vs[0]],z:[pos[0],pos[1],vs.at(-1)],tr:trans}]);passEd='new';return passDialog()},
   play(e){mem.set('passLay',e.dataset.k);return passDialog()},

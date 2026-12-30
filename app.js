@@ -285,7 +285,7 @@ async function openChapter(goTo){
     chapter=[];$('#text').innerHTML='<p>Não consegui abrir este livro. Confira a conexão.</p><div class="acts" style="margin-top:16px"><button class="btn main" data-a="retry">Tentar de novo</button>'+(inter?'<button class="btn" data-a="inter">Sair do interlinear</button>':'')+'</div>';return;
   }
   clearTimeout(lento);
-  $('#text').innerHTML=inter?interHTML():'<span class="num" aria-hidden="true" data-a="chaps">'+pos[1]+'</span>'+chapter.map((t,i)=>t?`<span class="v" role="button" tabindex="0" data-v="${i+1}"><sup>${i+1}</sup>${esc(t)}</span> `:'').join('');
+  $('#text').innerHTML=inter?interHTML():'<button class="num" aria-hidden="true" tabindex="-1" data-a="chaps">'+pos[1]+'</button>'+chapter.map((t,i)=>t?`<span class="v" role="button" tabindex="0" data-v="${i+1}"><sup>${i+1}</sup>${esc(t)}</span> `:'').join('');
   paint();
   $('#main').scrollTop=0;
   if(goTo){const e=$(`#text [data-v="${goTo}"]`);e?.scrollIntoView({block:'center'});if(e){sel.add(goTo);paint();drawSheet()}}

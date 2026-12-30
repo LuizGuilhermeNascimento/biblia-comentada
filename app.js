@@ -272,7 +272,7 @@ async function openChapter(goTo){
   const no=++loadNo;
   sel.clear();closeSheet();mem.set('pos',pos);
   if(tab==='ler')mark();
-  $('#where').textContent=Canon.name(pos[0])+' '+pos[1];$('#ver').textContent=transName();
+  $('#where').textContent=Canon.name(pos[0]);$('#chap').textContent=pos[1];$('#ver').textContent=transName();
   const lento=setTimeout(()=>{if(no===loadNo)$('#text').innerHTML='<p class="soft carregando" role="status">Carregando o capítulo…</p>'},250);
   try{
     if(!BUILTIN[trans]&&mode==='wait'){clearTimeout(lento);return}
@@ -285,7 +285,7 @@ async function openChapter(goTo){
     chapter=[];$('#text').innerHTML='<p>Não consegui abrir este livro. Confira a conexão.</p><div class="acts" style="margin-top:16px"><button class="btn main" data-a="retry">Tentar de novo</button>'+(inter?'<button class="btn" data-a="inter">Sair do interlinear</button>':'')+'</div>';return;
   }
   clearTimeout(lento);
-  $('#text').innerHTML=inter?interHTML():'<span class="num" aria-hidden="true">'+pos[1]+'</span>'+chapter.map((t,i)=>t?`<span class="v" role="button" tabindex="0" data-v="${i+1}"><sup>${i+1}</sup>${esc(t)}</span> `:'').join('');
+  $('#text').innerHTML=inter?interHTML():'<span class="num" aria-hidden="true" data-a="chaps">'+pos[1]+'</span>'+chapter.map((t,i)=>t?`<span class="v" role="button" tabindex="0" data-v="${i+1}"><sup>${i+1}</sup>${esc(t)}</span> `:'').join('');
   paint();
   $('#main').scrollTop=0;
   if(goTo){const e=$(`#text [data-v="${goTo}"]`);e?.scrollIntoView({block:'center'});if(e){sel.add(goTo);paint();drawSheet()}}
@@ -787,6 +787,7 @@ function noteDialog(d){
   dialog(`<header><h3>${esc(versesLabel(d.b,d.c,d.v))}</h3><button class="btn" data-a="dclose">Cancelar</button></header><textarea id="ntext" rows="8" aria-label="Nota" placeholder="Escreva sua nota">${esc(d.t)}</textarea><div class="dots" role="group" aria-label="Cor do destaque">${colorDots('ncor',draft.cor,'',c=>'Destaque '+CORES[c].toLowerCase())}</div><div class="acts"><button class="btn main" data-a="nsave">Salvar</button>${d.id?'<button class="btn bad" data-a="ndel">Apagar anotação</button>':''}</div>`);
   $('#ntext').focus();
 }
+const chapGrid=(b,back)=>dialog(`<header><h3>${Canon.name(b)}</h3>${back}</header><div class="grid">${COUNTS[b].map((_,i)=>`<button data-a="goto" data-r="${b}.${i+1}.0"${b===pos[0]&&i+1===pos[1]?' aria-current="true"':''}>${i+1}</button>`).join('')}</div>`);
 function pickDialog(){
   const list=(a,z)=>BOOKS.slice(a,z).map(b=>`<button data-a="pbook" data-b="${b[0]}">${b[1]}</button>`).join('');
   dialog(`<header><h3>Ir para</h3>${closeBtn}</header><input id="q" type="text" placeholder="Livro, passagem ou palavra" aria-label="Buscar" autocomplete="off"><div id="found" style="display:grid;gap:8px"></div><div id="all" style="display:grid;gap:10px"><h3>Antigo Testamento</h3><div class="names">${list(0,39)}</div><h3>Novo Testamento</h3><div class="names">${list(39,66)}</div></div>`);
@@ -1418,7 +1419,9 @@ const ACT={
   ntest:()=>testando??=testeServidor().finally(()=>{testando=null;if(tab==='ajustes')drawSettings()}),
   nsync:()=>{if(!serv()){toast('Preencha o endereço e a chave primeiro.');return}syncTraducoes(true);return syncNotas(true,true)},
   async ngera(){const k=[...crypto.getRandomValues(new Uint8Array(24))].map(b=>b.toString(16).padStart(2,'0')).join(''),e=$('#nchave');e.type='text';e.value=k;try{await navigator.clipboard.writeText(k);toast('Chave copiada. Cole no servidor e toque em Salvar.',7000)}catch{toast('Copie a chave do campo, cole no servidor e toque em Salvar.',7000)}},
-  pbook(e){const b=e.dataset.b;if(COUNTS[b].length===1){dlg.close();goRef([b,1,0]);return}dialog(`<header><h3>${Canon.name(b)}</h3><button class="btn" data-a="pick">Voltar</button></header><div class="grid">${COUNTS[b].map((_,i)=>`<button data-a="goto" data-r="${b}.${i+1}.0">${i+1}</button>`).join('')}</div>`)},
+  pbook(e){const b=e.dataset.b;if(COUNTS[b].length===1){dlg.close();goRef([b,1,0]);return}chapGrid(b,'<button class="btn" data-a="pick">Voltar</button>')},
+  // O número do capítulo no topo troca só o capítulo, sem sair do livro
+  chaps:()=>chapGrid(pos[0],closeBtn),
   goto(e){if(dlg.open)dlg.close();goRef(toRef(e.dataset.r))},words,
   filter(e){filter=e.dataset.c;drawMarks()},
   limpabusca(){busca='';buscaTags=[];drawMarks();$('#nbusca')?.focus()},

@@ -272,7 +272,7 @@ async function openChapter(goTo){
   const no=++loadNo;
   sel.clear();closeSheet();mem.set('pos',pos);
   if(tab==='ler')mark();
-  $('#where').textContent=Canon.name(pos[0]);$('#chap').textContent=pos[1];$('#ver').textContent=transName();
+  $('#where').textContent=Canon.name(pos[0]);$('#capnum').textContent=pos[1];$('#ver').textContent=transName();
   const lento=setTimeout(()=>{if(no===loadNo)$('#text').innerHTML='<p class="soft carregando" role="status">Carregando o capítulo…</p>'},250);
   try{
     if(!BUILTIN[trans]&&mode==='wait'){clearTimeout(lento);return}

@@ -291,10 +291,10 @@ const Parser=(()=>{
     Object.assign(t,lang==='pt'?PT_ONLY:EN_ONLY);
     for(const n of Object.keys(t))if(n.length>3)t[n.toUpperCase()]=t[n];
     const names=[...new Set([...Object.keys(t),...DEUTERO])].sort((a,b)=>b.length-a.length).map(n=>n.replace(/ /g,'\\s+'));
-    return cache[lang]={t,re:new RegExp('(?<![\\p{L}\\p{N}])(?:(III|II|I|[123])[ªº°]?\\.?\\s*)?('+names.join('|')+')(?!\\p{L})\\.?\\s*(?=\\d)','gu')};
+    return cache[lang]={t,re:new RegExp('(?<![\\p{L}\\p{N}])(?:(III|II|I|[123])[ªº°]?\\.?\\s*)?('+names.join('|')+')(?!\\p{L})\\.?(,)?\\s*(?=\\d)','gu')};
   };
   // Lê tudo que vem depois do nome do livro
-  function tail(s,pos,book,needsVerse){
+  function tail(s,pos,book,needsVerse,afterComma){ // afterComma: "(Êxodo, 3: 5)" só vale com capítulo e versículo, sem vírgula entre eles
     const hits=[],letter=i=>i<s.length&&/\p{L}/u.test(s[i]),digit=i=>i<s.length&&DIG.test(s[i]),space=i=>i<s.length&&SP.test(s[i]);
     const skip=i=>{while(space(i))i++;return i};
     const num=i=>{let j=i;while(digit(j)&&j-i<4)j++;const v=+s.slice(i,j);return j>i&&j-i<=3&&v>0?{v,n:j}:null};
@@ -312,7 +312,7 @@ const Parser=(()=>{
     const spaced=i=>{ // "Lv 16: 21)"
       if(s[i]!==':'||!space(i+1))return null;
       const n=num(i+2);
-      return n&&(n.n>=s.length||/[,.;)\]\-\u2010-\u2014]/.test(s[n.n]))?{v:n.v,at:i+2}:null;
+      return n&&(n.n>=s.length||/[,.;)\]\-\u2010-\u2014]/.test(s[n.n])||space(n.n)&&!measure(n.n))?{v:n.v,at:i+2}:null;
     };
     const measure=i=>s[i]==='%'||/^(mil|bilh|por c|km|kg|metro|perce|%)/i.test(s.slice(skip(i),skip(i)+6));
     const verses=(c,sep,from)=>{
@@ -341,12 +341,12 @@ const Parser=(()=>{
       const from=pos,c=num(pos);let v,sep;
       if(!c)break;
       if((!style||style===':')&&(v=spaced(c.n))&&ok(c.v,v.v)){style=':';pos=v.at;verses(c.v,':',from)}
-      else if((sep=sepAt(c.n))&&(!style||style===sep)){
+      else if((sep=sepAt(c.n))&&(!style||style===sep)&&!(afterComma&&sep===',')){
         v=num(c.n+1);
         if(!v||!ok(c.v,v.v))break;
         if(first&&needsVerse&&measure(v.n))return{hits:[],pos};
         style=sep;pos=c.n+1;verses(c.v,sep,from);
-      }else if(COUNTS[book].length===1&&ok(1,c.v)){style=',';verses(1,',',from)}
+      }else if(!afterComma&&COUNTS[book].length===1&&ok(1,c.v)){style=',';verses(1,',',from)}
       else if(!style&&!needsVerse&&ok(c.v,0)){
         let endC=c.v,next=c.n;const d=skip(next),e=dash(d)?num(skip(d+1)):null;
         if(e&&e.v>c.v){
@@ -367,7 +367,7 @@ const Parser=(()=>{
       j=skip(j);
       const n=num(j);
       if(!n)break;
-      if(style){if(sepAt(n.n)!==style)break}
+      if(style){if(sepAt(n.n)!==style&&!(style===':'&&spaced(n.n)))break}
       else if(letter(skip(n.n))&&!sepAt(n.n)&&(/[A-Z]/.test(s[skip(n.n)])||!semi))break;
       pos=j;
     }
@@ -383,7 +383,7 @@ const Parser=(()=>{
         if(root in COUNTS)tries.push([root,m.index+m[0].indexOf(m[2],m[1]?m[1].length:0)]);
       }
       for(const[book,start]of tries){
-        const r=tail(text,m.index+m[0].length,book,AMBIGUOUS.has(alias)&&!n);
+        const r=tail(text,m.index+m[0].length,book,!!m[3]||AMBIGUOUS.has(alias)&&!n,!!m[3]);
         if(!r.hits.length)continue;
         r.hits.forEach((h,i)=>{const at=i?h.from:start;out.push({a:h.a,z:h.z,at,len:h.to-at,raw:((i?Canon.abbr(book)+' ':'')+text.slice(at,h.to)).replace(/\s+/g,' ')})});
         used=r.pos;break;
@@ -412,7 +412,7 @@ const Parser=(()=>{
 
 // ---------- Livro ----------
 const Extract=(()=>{
-  const clean=t=>t.replace(/\u00AD\s*/g,'').replace(/(\p{Ll})-[^\S\n]*\n\s*(?=\p{Ll})/gu,'$1').replace(/\s+/g,' ').trim();
+  const clean=t=>t.normalize('NFC').replace(/\u00AD\s*/g,'').replace(/(\p{Ll})-[^\S\n]*\n\s*(?=\p{Ll})/gu,'$1').replace(/\s+/g,' ').trim();
   const isIndex=(text,n)=>{
     const w=text.split(/\s+/).filter(Boolean);
     if(w.length<=40)return false;

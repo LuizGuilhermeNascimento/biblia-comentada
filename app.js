@@ -303,13 +303,16 @@ function interRows(src,text,ref){
   return start.map((a,i)=>all.slice(a,i+1<n?start[i+1]:all.length));
 }
 function interHTML(){
-  const heb=Canon.order[pos[0]]<39,st=!!mem.get('strong'),rows=interRows(book.v[pos[1]-1]||[],chapter,pos[0]+'.'+pos[1]);
+  const heb=Canon.order[pos[0]]<39,st=!!mem.get('strong'),hv=heb?heTxt:t=>t,rows=interRows(book.v[pos[1]-1]||[],chapter,pos[0]+'.'+pos[1]);
   return rows.map((w,i)=>{
     let h='';if(!w.length&&!chapter[i])return'';
-    for(let k=0;k<w.length;k+=2){const f=book.f[w[k]];h+=`<button class="w${f[5]?' x':''}" data-a="word" data-f="${w[k]}" data-g="${w[k+1]}">${st&&f[2]?`<small>${f[2]}</small>`:''}${pron()==='off'?'':`<i dir="ltr">${esc(latin(f))}</i>`}<b>${esc(f[0])}</b><span dir="ltr">${esc(book.g[w[k+1]])}</span></button>`}
+    for(let k=0;k<w.length;k+=2){const f=book.f[w[k]];h+=`<button class="w${f[5]?' x':''}" data-a="word" data-f="${w[k]}" data-g="${w[k+1]}">${st&&f[2]?`<small>${f[2]}</small>`:''}${pron()==='off'?'':`<i dir="ltr">${esc(latin(f))}</i>`}<b>${esc(hv(f[0]))}</b><span dir="ltr">${esc(book.g[w[k+1]])}</span></button>`}
     return`<section class="iv"><p><span class="v" role="button" tabindex="0" data-v="${i+1}"><sup>${i+1}</sup>${esc(chapter[i]||'')}</span></p>${h?`<div class="iw" lang="${heb?'he':'el'}" dir="${heb?'rtl':'ltr'}">${h}</div>`:''}</section>`;
   }).join('');
 }
+// Niqqud: desligado em Ajustes, tira os pontos de vogal e de cantilação e deixa só as consoantes (o maqaf e o sof pasuq ficam)
+const NIQQUD=/[\u0591-\u05BD\u05BF\u05C1\u05C2\u05C4\u05C5\u05C7]/g;
+const heTxt=t=>mem.get('niqqud')===false?String(t).replace(NIQQUD,''):t;
 // Escrita em letras latinas: uma forma por vez, corrida (mosheh) ou em sílabas (mo-SHEH)
 const pron=()=>mem.get('pron')||(mem.get('translit')===false?'off':'sil');
 const latin=f=>pron()!=='txt'&&typeof f[4]==='string'&&f[4]||f[1];
@@ -323,12 +326,12 @@ let wordNo=0;
 const wordDialog=e=>showWord(book,+e.dataset.f,+e.dataset.g);
 // Sem versículo (src nulo), o painel mostra só o verbete do dicionário
 async function showWord(src,fi,gi,key){
-  const f=src?.f[fi],g=src?.g[gi],k=f?f[2]:key,heb=k?k[0]==='H':Canon.order[pos[0]]<39,no=++wordNo,lang=heb?'he':'el';
-  const draw=(x,err)=>dialog(`<header><h3 class="orig" lang="${lang}">${esc(f?f[0]:x?.[0]??'')}</h3>${closeBtn}</header>
+  const f=src?.f[fi],g=src?.g[gi],k=f?f[2]:key,heb=k?k[0]==='H':Canon.order[pos[0]]<39,no=++wordNo,lang=heb?'he':'el',hv=heb?heTxt:t=>t;
+  const draw=(x,err)=>dialog(`<header><h3 class="orig" lang="${lang}">${esc(hv(f?f[0]:x?.[0]??''))}</h3>${closeBtn}</header>
   ${k?`<p class="soft">Strong ${k}</p>`:''}
   ${f||x?`<div><p class="soft small">Como se pronuncia</p><p class="big say">${esc(f?latin(f):x[1])}</p>${sounds(f?f[1]:x[1],heb)}</div>`:''}
   ${f?`<div><p class="soft small">Neste versículo</p><p class="big">${g==='–'?'Sem tradução própria em português':esc(g)}</p><p>${esc(src.m[f[3]])}</p>${f[5]?`<p class="small soft">${f[5]===2?'Só está no Texto Recebido, não nas edições críticas atuais.':'Reconstruída a partir da antiga tradução grega.'}</p>`:''}</div>`:''}
-  ${x?`<div><p class="soft small">Forma de dicionário</p><p><span class="orig sm" lang="${lang}">${esc(x[0])}</span> ${esc(x[1])}</p><p class="soft small">Sentido em inglês, no léxico do STEPBible: ${esc(x[4])}</p></div>
+  ${x?`<div><p class="soft small">Forma de dicionário</p><p><span class="orig sm" lang="${lang}">${esc(hv(x[0]))}</span> ${esc(x[1])}</p><p class="soft small">Sentido em inglês, no léxico do STEPBible: ${esc(x[4])}</p></div>
   ${x[3].length?`<div><p class="soft small">Como a Bíblia Livre traduz</p><div class="uses">${x[3].map((t,i)=>i%2?'':`<span>${esc(t)} <b>${x[3][i+1].toLocaleString('pt-BR')}</b></span>`).join('')}</div></div>`:''}
   <button class="btn main" data-a="occ" data-k="${k}">${x[2]===1?'Só aparece aqui':`Ver onde mais aparece (${x[2].toLocaleString('pt-BR')} vezes)`}</button>`:k?`<p class="soft">${err?'Não consegui carregar o dicionário. Confira a conexão.':'Carregando o dicionário…'}</p>`:''}`);
   draw();
@@ -376,7 +379,7 @@ async function occDialog(k,n=30){
   const all=Object.entries(o[1]).flatMap(([b,l])=>l.map(r=>[b,Math.floor(r/1000),r%1000])),top=dlg.scrollTop;
   const t=await Promise.all(all.slice(0,n).map(r=>verseText(r).catch(()=>'')));
   if(no!==wordNo||!dlg.open)return;
-  dialog(`<header><h3><span class="orig sm" lang="${k[0]==='H'?'he':'el'}">${esc(x[0])}</span> ${esc(x[1])}</h3>${closeBtn}</header><p class="soft">Está em ${plural(o[0],'versículo','versículos')}.${o[0]>all.length?` A lista traz os ${all.length} primeiros.`:''}</p><div>${all.slice(0,n).map((r,i)=>`<button class="row" data-a="goto" data-r="${r.join('.')}"><span class="small soft">${esc(refLabel(r))}</span><p>${esc(t[i])}</p></button>`).join('')}</div>${n<all.length?`<button class="btn" data-a="occ" data-k="${k}" data-n="${n+40}">Mostrar mais</button>`:''}`);
+  dialog(`<header><h3><span class="orig sm" lang="${k[0]==='H'?'he':'el'}">${esc(k[0]==='H'?heTxt(x[0]):x[0])}</span> ${esc(x[1])}</h3>${closeBtn}</header><p class="soft">Está em ${plural(o[0],'versículo','versículos')}.${o[0]>all.length?` A lista traz os ${all.length} primeiros.`:''}</p><div>${all.slice(0,n).map((r,i)=>`<button class="row" data-a="goto" data-r="${r.join('.')}"><span class="small soft">${esc(refLabel(r))}</span><p>${esc(t[i])}</p></button>`).join('')}</div>${n<all.length?`<button class="btn" data-a="occ" data-k="${k}" data-n="${n+40}">Mostrar mais</button>`:''}`);
   if(n>30)dlg.scrollTop=top;
 }
 const interBtn=()=>{const b=$('#inter');b.setAttribute('aria-checked',inter);$('#tools').classList.toggle('on',inter);$('#text').classList.toggle('inter',inter)};
@@ -535,7 +538,7 @@ async function compareDialog(){
   const trBlock=extras.map(([id,t])=>`<section class="cmp"><h4>${esc(label(id))}<button data-a="cmpdel" data-id="${esc(id)}" aria-label="Tirar ${esc(label(id))} da comparação">Remover</button></h4>${!t?'<p class="soft">Não consegui carregar esta tradução.</p>':t.some(Boolean)?`<p class="tx">${vs.map((v,i)=>t[i]?num(v)+esc(t[i]):'').join(' ')}</p>`:'<p class="soft">Este versículo não está nesta tradução.</p>'}</section>`).join('')
     +(others.length?`<details class="addtr"><summary>+ Comparar com outra tradução</summary><div class="acts">${others.map(id=>`<button class="btn" data-a="cmpadd" data-id="${esc(id)}">${esc(label(id))}</button>`).join('')}</div></details>`:'');
   // Palavras entre colchetes são as que o hebraico recebido não tem
-  const orig=vs.map(v=>{const p=x.v[c-1]?.[v-1]||[],w=[];for(let k=0;k<p.length;k+=2){const f=x.f[p[k]];w.push(ot&&f[5]?'['+f[0]+']':f[0].replace(/¶/g,''))}return w.length?num(v)+esc(w.join(' ').replace(/־ /g,'־')):''}).filter(Boolean).join(' ');
+  const orig=vs.map(v=>{const p=x.v[c-1]?.[v-1]||[],w=[];for(let k=0;k<p.length;k+=2){const f=x.f[p[k]];const h=ot?heTxt(f[0]):f[0];w.push(ot&&f[5]?'['+h+']':h.replace(/¶/g,''))}return w.length?num(v)+esc(w.join(' ').replace(/־ /g,'־')):''}).filter(Boolean).join(' ');
   const version=(key,lang,name)=>{
     const seen=new Set(),main=[],extra=[];
     for(const v of vs)for(const e of y[c+':'+v]?.[key]||[])if(!seen.has(e[0])){seen.add(e[0]);(e[2]?extra:main).push(e)}
@@ -1289,7 +1292,7 @@ function drawSettings(){
   const chave=(k,on,nome)=>`<button class="opt" data-a="iopt" data-k="${k}" data-v="${on?0:1}" role="switch" aria-checked="${on}"><span>${nome}</span><i class="chave" aria-hidden="true"></i></button>`;
   $('#v-ajustes').innerHTML=`<h2>Ajustes</h2>
   <div class="set"><h3>Texto</h3><div class="acts"><button class="btn" data-a="size" data-d="-1" aria-label="Diminuir texto">A−</button><button class="btn" data-a="size" data-d="1" aria-label="Aumentar texto">A+</button><span class="soft" style="align-self:center">${size} px</span></div><div class="seg"><button data-a="lines" data-l="" aria-pressed="${!lines}" aria-label="Texto corrido">${IC.corrido}</button><button data-a="lines" data-l="1" aria-pressed="${lines}" aria-label="Um versículo por linha">${IC.linhas}</button></div></div>
-  <div class="set"><h3>Interlinear</h3>${pronSeg()}${chave('strong',!!mem.get('strong'),'Número de Strong')}${OFF?`<button class="opt" data-a="idown"${saved()?' aria-label="Interlinear guardado no aparelho. Toque para baixar de novo"':''}><span>Obter offline</span><span class="st">${saved()?`<span class="uso ok">${IC.check}</span>`:`${IC.baixar} 12 MB`}</span></button>`:''}</div>
+  <div class="set"><h3>Interlinear</h3>${pronSeg()}${chave('niqqud',mem.get('niqqud')!==false,'Niqqud')}${chave('strong',!!mem.get('strong'),'Número de Strong')}${OFF?`<button class="opt" data-a="idown"${saved()?' aria-label="Interlinear guardado no aparelho. Toque para baixar de novo"':''}><span>Obter offline</span><span class="st">${saved()?`<span class="uso ok">${IC.check}</span>`:`${IC.baixar} 12 MB`}</span></button>`:''}</div>
   <div class="set"><h3>Aparência</h3><div class="seg">${[["dark","Escura",IC.lua],["light","Clara",IC.sol],["auto","Do aparelho",IC.auto]].map(([k,n,ic])=>`<button data-a="theme" data-t="${k}" aria-pressed="${(mem.get("theme")||"dark")===k}" aria-label="${n}" title="${n}">${ic}</button>`).join("")}</div></div>
   <div class="set"><div class="cab"><h3>Tradução</h3><span class="cab-d">${nuvem}${data.trans.size?`<button class="sinal edita" data-a="edtrad" aria-pressed="${editTrad}" aria-label="${editTrad?'Concluir':'Editar traduções'}">${editTrad?IC.check:IC.lapis}</button>`:''}</span></div>${transList(true)}<button class="btn" data-a="addbible">${IC.mais}Importar</button></div>
   ${OFF?notasHTML():''}
